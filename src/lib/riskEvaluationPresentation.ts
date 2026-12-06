@@ -13,6 +13,7 @@ export function evaluationAbsence(status: string | undefined, fallback = "Belum 
     insufficient_history: "Periode terlalu pendek",
     insufficient_tail_history: "Riwayat ekor risiko belum cukup",
     unverified_nav: "Riwayat NAV belum dapat dinilai",
+    unverified_dividend_nav: "Data dividen belum lengkap",
     insufficient_pairs: "Sesi perbandingan belum cukup",
     insufficient_directional_sessions: "Sesi arah pasar belum cukup",
     incomplete_window: "Jendela data belum lengkap",

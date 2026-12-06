@@ -1,5 +1,6 @@
 import apiClient from "./apiClient";
 export type BearEvaluationScope = "portfolio" | "market_history";
+type ProfileLimitStatus = "within_limit" | "above_limit" | "insufficient_data" | "no_limit";
 
 export interface RiskDrawdown {
   mdd_pct: number | null; max_underwater_sessions: number | null;
@@ -8,7 +9,7 @@ export interface RiskDrawdown {
 }
 
 export interface RiskEvaluation {
-  profile_assessment?: { status: "within_limit" | "above_limit" | "insufficient_data";
+  profile_assessment?: { status: ProfileLimitStatus;
     actual_volatility_pct: number | null; limit_volatility_pct: number | null;
     sessions: number; minimum_sessions: number; notice: string };
   version: string; start_date: string | null; end_date: string | null; profile: string;
@@ -20,17 +21,17 @@ export interface RiskEvaluation {
   cvar_status?: string;
   cvar_min_sessions?: number;
   comparison_portfolio_volatility_pct?: number | null;
-  metric_eligibility?: Record<string, "eligible" | "excluded_corporate_action" | "unverified_nav">;
+  metric_eligibility?: Record<string, "eligible" | "excluded_corporate_action" | "unverified_nav" | "unverified_dividend_nav">;
   availability?: { volatility: string; relative_volatility?: string; compliance: string; latest_window: string };
   notes?: string[];
   nav_return_sessions?: number;
-  profile_cap: number; window_sessions: number; minimum_capture_sessions: number;
+  profile_cap: number | null; window_sessions: number; minimum_capture_sessions: number;
   observations: number; paired_sessions: number; coverage_pct: number | null;
   annualized_volatility_pct: number | null; ihsg_annualized_volatility_pct: number | null;
   relative_volatility: number | null; stock_basket_relative_volatility: number | null;
   latest_rolling_relative_volatility: number | null;
   compliance_pct: number | null; valid_windows: number; eligible_windows: number;
-  latest_status: "within_limit" | "above_limit" | "insufficient_data";
+  latest_status: ProfileLimitStatus;
   downside_capture: { pct: number | null; sessions: number; status?: string };
   upside_capture: { pct: number | null; sessions: number; status?: string };
   drawdown: RiskDrawdown;

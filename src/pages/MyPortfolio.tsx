@@ -318,6 +318,7 @@ export default function MyPortfolio() {
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [editLots, setEditLots] = useState("");
+  const [editInitialTrade, setEditInitialTrade] = useState(false);
   const [holdingsRevision, setHoldingsRevision] = useState(0);
   const [editError, setEditError] = useState<string | null>(null);
   const [savingTicker, setSavingTicker] = useState<string | null>(null);
@@ -362,28 +363,53 @@ export default function MyPortfolio() {
     );
   }, [allSnapshots, mode, portfolio?.id]);
   const rebalanceSteps = useMemo(
-    () => groupRebalanceSteps(selectedSeries?.snapshots ?? []), [selectedSeries],
+    () => groupRebalanceSteps(selectedSeries?.snapshots ?? []),
+    [selectedSeries],
   );
-  const selectedStep = rebalanceSteps.find(step => step.snapshots.some(snapshot => snapshot.id === portfolio?.id));
-  const delayedExecutions = selectedStep ? deferredExecutions(selectedStep) : [];
-  const remainingSignals = selectedStep?.snapshots.at(-1)?.deferred_signals ?? portfolio?.deferred_signals ?? [];
+  const selectedStep = rebalanceSteps.find((step) =>
+    step.snapshots.some((snapshot) => snapshot.id === portfolio?.id),
+  );
+  const delayedExecutions = selectedStep
+    ? deferredExecutions(selectedStep)
+    : [];
+  const remainingSignals =
+    selectedStep?.snapshots.at(-1)?.deferred_signals ??
+    portfolio?.deferred_signals ??
+    [];
   // A direct link to a delayed fill opens its originating rebalance entry.
   useEffect(() => {
-    if (performanceScope === "period" && selectedStep && portfolio?.id !== selectedStep.initial.id) {
+    if (
+      performanceScope === "period" &&
+      selectedStep &&
+      portfolio?.id !== selectedStep.initial.id
+    ) {
       setPortfolio(selectedStep.initial);
     }
   }, [selectedStep, portfolio?.id, performanceScope]);
   const seriesName = (() => {
     if (!selectedSeries) return portfolio?.name_portofolio || "Portofolio Saya";
     const latest = selectedSeries.latest;
-    const latestDay = (latest.execution_date || latest.date_ref || latest.created_at).slice(0, 10);
+    const latestDay = (
+      latest.execution_date ||
+      latest.date_ref ||
+      latest.created_at
+    ).slice(0, 10);
     const generatedLatest = `Portofolio ${latest.risk_profile} ${latestDay}`;
-    if (!selectedSeries.root.name_portofolio && latest.name_portofolio === generatedLatest) {
+    if (
+      !selectedSeries.root.name_portofolio &&
+      latest.name_portofolio === generatedLatest
+    ) {
       const root = selectedSeries.root;
-      const rootDay = (root.execution_date || root.date_ref || root.created_at).slice(0, 10);
+      const rootDay = (
+        root.execution_date ||
+        root.date_ref ||
+        root.created_at
+      ).slice(0, 10);
       return `Portofolio ${root.risk_profile} ${rootDay}`;
     }
-    return latest.name_portofolio || portfolio?.name_portofolio || "Portofolio Saya";
+    return (
+      latest.name_portofolio || portfolio?.name_portofolio || "Portofolio Saya"
+    );
   })();
   const managementPortfolio = portfolioManagementTarget(
     portfolio,
@@ -601,7 +627,10 @@ export default function MyPortfolio() {
         setPerformanceSourceKey(null);
         const reason =
           res.status === "rejected"
-            ? portfolioActionError(res.reason, "Performa portofolio belum tersedia.")
+            ? portfolioActionError(
+                res.reason,
+                "Performa portofolio belum tersedia.",
+              )
             : `status="${res.value?.status}" / message="${res.value?.message}"`;
         setPerformanceError(reason);
         console.error("Gagal mengambil data performa:", res);
@@ -643,7 +672,8 @@ export default function MyPortfolio() {
     BACKTEST_DATA_MIN
   ).slice(0, 10);
   const minRebalanceEndDate = addMonthsIso(
-    rebalanceBaseDate, rebalanceIntervalMonths,
+    rebalanceBaseDate,
+    rebalanceIntervalMonths,
   );
   const rebalanceDateRangeValid =
     rebalanceBaseDate >= BACKTEST_DATA_MIN &&
@@ -704,9 +734,9 @@ export default function MyPortfolio() {
     setRebalanceSummary(null);
     try {
       const preview = await portofolioService.previewBearMarket({
-          risk_profile: liveManagementPortfolio.risk_profile,
-          backtest: false,
-        });
+        risk_profile: liveManagementPortfolio.risk_profile,
+        backtest: false,
+      });
       setLiveBearPreview(preview);
     } catch (error) {
       setRebalanceError(
@@ -726,21 +756,25 @@ export default function MyPortfolio() {
     setIsRunningRebalance(true);
     setRebalanceError(null);
     try {
-      const response = await portofolioService.stockPortofolioGenerate({
-        budget: liveManagementPortfolio.budget,
-        risk_profile: liveManagementPortfolio.risk_profile,
-        backtest: false,
-        rebalance: true,
-        generate_llm_narrative: generateLlmNarrative,
-        rebalance_portfolio_id: liveManagementPortfolio.id,
-        name_portofolio: liveManagementPortfolio.name_portofolio ?? undefined,
-        description: liveManagementPortfolio.description ?? null,
-        ...executionOptions(),
-        bear_management: true,
-        bear_choice: choices[liveBearPreview.requested_date],
-        bear_preview_as_of: liveBearPreview.as_of,
-        bear_preview_fingerprint: liveBearPreview.fingerprint,
-      }, analysis.onProgress, signal);
+      const response = await portofolioService.stockPortofolioGenerate(
+        {
+          budget: liveManagementPortfolio.budget,
+          risk_profile: liveManagementPortfolio.risk_profile,
+          backtest: false,
+          rebalance: true,
+          generate_llm_narrative: generateLlmNarrative,
+          rebalance_portfolio_id: liveManagementPortfolio.id,
+          name_portofolio: liveManagementPortfolio.name_portofolio ?? undefined,
+          description: liveManagementPortfolio.description ?? null,
+          ...executionOptions(),
+          bear_management: true,
+          bear_choice: choices[liveBearPreview.requested_date],
+          bear_preview_as_of: liveBearPreview.as_of,
+          bear_preview_fingerprint: liveBearPreview.fingerprint,
+        },
+        analysis.onProgress,
+        signal,
+      );
       if (response.status !== "success" || !response.data) {
         throw new Error(response.message || "Rebalance live gagal.");
       }
@@ -759,7 +793,9 @@ export default function MyPortfolio() {
     } catch (error) {
       if (signal.aborted) {
         setLiveBearPreview(null);
-        setRebalanceSummary("Permintaan penghentian sudah dikirim. Periksa riwayat untuk melihat hasil yang sudah tersimpan.");
+        setRebalanceSummary(
+          "Permintaan penghentian sudah dikirim. Periksa riwayat untuk melihat hasil yang sudah tersimpan.",
+        );
         setHistoryRefreshToken((token) => token + 1);
         return;
       }
@@ -806,18 +842,18 @@ export default function MyPortfolio() {
     setRebalanceSummary(null);
     try {
       const preview = await portofolioService.previewBearSeries({
-          base_portfolio_id: managementPortfolio.id,
-          budget: managementPortfolio.budget,
-          name_portofolio: managementPortfolio.name_portofolio ?? undefined,
-          description: managementPortfolio.description ?? null,
-          risk_profile: managementPortfolio.risk_profile,
-          start_date: rebalanceBaseDate,
-          end_date: rebalanceEndDate,
-          interval_months: rebalanceIntervalMonths,
-          contribution_amount: contributionAmount,
-          contribution_interval_months:
-            contributionAmount > 0 ? contributionIntervalMonths : undefined,
-        });
+        base_portfolio_id: managementPortfolio.id,
+        budget: managementPortfolio.budget,
+        name_portofolio: managementPortfolio.name_portofolio ?? undefined,
+        description: managementPortfolio.description ?? null,
+        risk_profile: managementPortfolio.risk_profile,
+        start_date: rebalanceBaseDate,
+        end_date: rebalanceEndDate,
+        interval_months: rebalanceIntervalMonths,
+        contribution_amount: contributionAmount,
+        contribution_interval_months:
+          contributionAmount > 0 ? contributionIntervalMonths : undefined,
+      });
       setSeriesBearPreview(preview);
     } catch (error) {
       setRebalanceError(
@@ -835,39 +871,44 @@ export default function MyPortfolio() {
     choices: Record<string, BearChoice>,
     generateLlmNarrative: boolean,
   ) => {
-    if (!managementPortfolio || !seriesBearPreview || !rebalanceDateRangeValid) return;
+    if (!managementPortfolio || !seriesBearPreview || !rebalanceDateRangeValid)
+      return;
     const signal = analysis.start();
     setIsRunningRebalance(true);
     setRebalanceError(null);
     try {
-      const response = await portofolioService.generateRebalanceSeries({
-        ...executionOptions(),
-        generate_llm_narrative: generateLlmNarrative,
-        base_portfolio_id: managementPortfolio.id,
-        budget: managementPortfolio.budget,
-        name_portofolio: managementPortfolio.name_portofolio ?? undefined,
-        description: managementPortfolio.description ?? null,
-        risk_profile: managementPortfolio.risk_profile,
-        start_date: rebalanceBaseDate,
-        end_date: rebalanceEndDate,
-        interval_months: rebalanceIntervalMonths,
-        contribution_amount: contributionAmount,
-        contribution_interval_months:
-          contributionAmount > 0 ? contributionIntervalMonths : undefined,
-        bear_management: true,
-        bear_choices: choices,
-        bear_preview_dates: Object.fromEntries(
-          seriesBearPreview
-            .filter((item) => item.as_of)
-            .map((item) => [item.scheduled_date!, item.as_of!]),
-        ),
-        bear_preview_fingerprints: Object.fromEntries(
-          seriesBearPreview.map((item) => [
-            item.scheduled_date!,
-            item.fingerprint,
-          ]),
-        ),
-      }, analysis.onProgress, signal);
+      const response = await portofolioService.generateRebalanceSeries(
+        {
+          ...executionOptions(),
+          generate_llm_narrative: generateLlmNarrative,
+          base_portfolio_id: managementPortfolio.id,
+          budget: managementPortfolio.budget,
+          name_portofolio: managementPortfolio.name_portofolio ?? undefined,
+          description: managementPortfolio.description ?? null,
+          risk_profile: managementPortfolio.risk_profile,
+          start_date: rebalanceBaseDate,
+          end_date: rebalanceEndDate,
+          interval_months: rebalanceIntervalMonths,
+          contribution_amount: contributionAmount,
+          contribution_interval_months:
+            contributionAmount > 0 ? contributionIntervalMonths : undefined,
+          bear_management: true,
+          bear_choices: choices,
+          bear_preview_dates: Object.fromEntries(
+            seriesBearPreview
+              .filter((item) => item.as_of)
+              .map((item) => [item.scheduled_date!, item.as_of!]),
+          ),
+          bear_preview_fingerprints: Object.fromEntries(
+            seriesBearPreview.map((item) => [
+              item.scheduled_date!,
+              item.fingerprint,
+            ]),
+          ),
+        },
+        analysis.onProgress,
+        signal,
+      );
 
       if (response.status !== "success" || !response.data) {
         throw new Error(
@@ -889,10 +930,13 @@ export default function MyPortfolio() {
           `${response.data.scheduled_dates.length} tanggal terjadwal` +
           (response.data.skipped.length
             ? `; ${response.data.skipped.length} tanggal dilewati. ` +
-              response.data.skipped.slice(0, 3)
+              response.data.skipped
+                .slice(0, 3)
                 .map((step) => `${step.date}: ${step.reason}`)
                 .join(" ") +
-              (response.data.skipped.length > 3 ? " Lihat log untuk tanggal lainnya." : "")
+              (response.data.skipped.length > 3
+                ? " Lihat log untuk tanggal lainnya."
+                : "")
             : ".") +
           (response.data.evaluation_mode === "what_if"
             ? " Pilihan historis manual ini adalah simulasi what-if."
@@ -913,7 +957,9 @@ export default function MyPortfolio() {
     } catch (error) {
       if (signal.aborted) {
         setSeriesBearPreview(null);
-        setRebalanceSummary("Permintaan penghentian sudah dikirim. Jadwal yang sudah selesai tetap tersimpan; periksa riwayat sebelum melanjutkan rebalance.");
+        setRebalanceSummary(
+          "Permintaan penghentian sudah dikirim. Jadwal yang sudah selesai tetap tersimpan; periksa riwayat sebelum melanjutkan rebalance.",
+        );
         setHistoryRefreshToken((token) => token + 1);
         return;
       }
@@ -988,7 +1034,6 @@ export default function MyPortfolio() {
         hargaBeli: undefined,
       }));
 
-
   // Map ticker -> daftar harga dari marketData
   const marketPriceMap: Record<string, number[]> = marketData
     ? Object.fromEntries(
@@ -1050,6 +1095,7 @@ export default function MyPortfolio() {
     (portfolio ? null : hargaAcuanPerLembar(item));
 
   const startEdit = (item: (typeof holdings)[number]) => {
+    setEditInitialTrade(false);
     setEditingTicker(item.name);
     setEditLots(item.lot.toLocaleString("id-ID"));
     setEditValue(
@@ -1068,6 +1114,7 @@ export default function MyPortfolio() {
 
   const cancelEdit = () => {
     setEditingTicker(null);
+    setEditInitialTrade(false);
     setEditValue("");
     setEditError(null);
   };
@@ -1077,21 +1124,52 @@ export default function MyPortfolio() {
     const lots = parseRupiahInput(editLots);
     if (hargaBeli === null) return;
     if (
-      !editLots.trim() ||
-      !Number.isSafeInteger(lots) ||
-      lots < 0 ||
-      lots > 2147483647
+      (mode === "live" || editInitialTrade) &&
+      (!editLots.trim() ||
+        !Number.isSafeInteger(lots) ||
+        lots < 0 ||
+        lots > 2147483647)
     ) {
       setEditError("Jumlah lot harus bilangan bulat, minimal 0.");
       return;
     }
     if (!portfolio) return;
-    if (hargaBeli === hargaBeliTerpakai(item) && lots === item.lot) {
+    const savedPrice = editInitialTrade
+      ? Number(portfolio.execution_prices?.[item.name])
+      : hargaBeliTerpakai(item);
+    if (hargaBeli === savedPrice && lots === item.lot) {
       cancelEdit();
       return;
     }
     setSavingTicker(item.name);
     try {
+      if (mode === "backtest" && !editInitialTrade) {
+        if (!item.itemId)
+          throw new Error("Item portofolio simulasi tidak ditemukan.");
+        const response = await portofolioService.updateHargaBeli(item.itemId, {
+          harga_beli: hargaBeli,
+        });
+        if (response.status !== "success" || !response.data)
+          throw new Error(response.message || "Harga beli belum tersimpan.");
+        const corrected = {
+          ...portfolio,
+          allocations: portfolio.allocations.map((allocation) =>
+            allocation.item_id === item.itemId
+              ? { ...allocation, harga_beli: response.data.harga_beli }
+              : allocation,
+          ),
+        };
+        setPortfolio(corrected);
+        setAllSnapshots((snapshots) =>
+          snapshots.map((snapshot) =>
+            snapshot.id === corrected.id ? corrected : snapshot,
+          ),
+        );
+        setCachedPortfolio("backtest", corrected);
+        setHoldingsRevision((value) => value + 1);
+        cancelEdit();
+        return;
+      }
       const response = await portofolioService.updateHolding(
         portfolio.id,
         item.name,
@@ -1099,6 +1177,7 @@ export default function MyPortfolio() {
           harga_beli: hargaBeli,
           jumlah_lot: lots,
           expected_lots: item.lot,
+          ...(editInitialTrade ? { correct_initial_trade: true } : {}),
         },
       );
       if (response.status !== "success" || !response.data)
@@ -1109,7 +1188,7 @@ export default function MyPortfolio() {
           snapshot.id === response.data.id ? response.data : snapshot,
         ),
       );
-      setCachedPortfolio("live", response.data);
+      setCachedPortfolio(mode, response.data);
       setHargaBeliMap({});
       setHoldingsRevision((value) => value + 1);
       cancelEdit();
@@ -1131,7 +1210,9 @@ export default function MyPortfolio() {
     if (!liveManagementPortfolio) return;
     const name = identityName.trim();
     if (!name || name.length > 80 || identityDescription.length > 500) {
-      setIdentityError("Nama wajib diisi (maksimal 80 karakter); deskripsi maksimal 500 karakter.");
+      setIdentityError(
+        "Nama wajib diisi (maksimal 80 karakter); deskripsi maksimal 500 karakter.",
+      );
       return;
     }
     setSavingIdentity(true);
@@ -1139,23 +1220,43 @@ export default function MyPortfolio() {
     try {
       const response = await portofolioService.updatePortfolioIdentity(
         liveManagementPortfolio.id,
-        { name_portofolio: name, description: identityDescription.trim() || null },
+        {
+          name_portofolio: name,
+          description: identityDescription.trim() || null,
+        },
       );
       if (response.status !== "success" || !response.data) {
-        throw new Error(response.message || "Identitas portofolio belum tersimpan.");
+        throw new Error(
+          response.message || "Identitas portofolio belum tersimpan.",
+        );
       }
-      setAllSnapshots((snapshots) => snapshots.map((snapshot) =>
-        selectedSeries?.snapshots.some((item) => item.id === snapshot.id)
-          ? { ...snapshot, name_portofolio: name, description: identityDescription.trim() || null }
-          : snapshot,
-      ));
-      setPortfolio((current) => current && selectedSeries?.snapshots.some((item) => item.id === current.id)
-        ? { ...current, name_portofolio: name, description: identityDescription.trim() || null }
-        : current);
+      setAllSnapshots((snapshots) =>
+        snapshots.map((snapshot) =>
+          selectedSeries?.snapshots.some((item) => item.id === snapshot.id)
+            ? {
+                ...snapshot,
+                name_portofolio: name,
+                description: identityDescription.trim() || null,
+              }
+            : snapshot,
+        ),
+      );
+      setPortfolio((current) =>
+        current &&
+        selectedSeries?.snapshots.some((item) => item.id === current.id)
+          ? {
+              ...current,
+              name_portofolio: name,
+              description: identityDescription.trim() || null,
+            }
+          : current,
+      );
       setCachedPortfolio("live", response.data);
       setEditingIdentity(false);
     } catch (error) {
-      setIdentityError(portfolioActionError(error, "Gagal menyimpan nama portofolio."));
+      setIdentityError(
+        portfolioActionError(error, "Gagal menyimpan nama portofolio."),
+      );
     } finally {
       setSavingIdentity(false);
     }
@@ -1205,7 +1306,7 @@ export default function MyPortfolio() {
 
   // Keuntungan bersih mengeluarkan setoran eksternal dari pertumbuhan NAV.
   const totalPnl =
-    displayPerformance?.net_investment_gain != null
+    displayPerformance?.net_investment_gain !== undefined
       ? displayPerformance.net_investment_gain
       : displayPerformance?.realized_pnl != null &&
           displayPerformance.unrealized_pnl != null
@@ -1253,7 +1354,8 @@ export default function MyPortfolio() {
             {seriesName}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            {selectedSeries?.latest.description || portfolio?.description ||
+            {selectedSeries?.latest.description ||
+              portfolio?.description ||
               "Belum ada deskripsi portofolio."}
           </p>
           {mode === "live" && liveManagementPortfolio && (
@@ -1270,12 +1372,29 @@ export default function MyPortfolio() {
                     aria-label="Deskripsi portofolio"
                     maxLength={500}
                     value={identityDescription}
-                    onChange={(event) => setIdentityDescription(event.target.value)}
+                    onChange={(event) =>
+                      setIdentityDescription(event.target.value)
+                    }
                   />
-                  {identityError && <p className="text-xs text-red-600">{identityError}</p>}
+                  {identityError && (
+                    <p className="text-xs text-red-600">{identityError}</p>
+                  )}
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={saveIdentity} disabled={savingIdentity}>Simpan</Button>
-                    <Button size="sm" variant="outline" disabled={savingIdentity} onClick={() => setEditingIdentity(false)}>Batal</Button>
+                    <Button
+                      size="sm"
+                      onClick={saveIdentity}
+                      disabled={savingIdentity}
+                    >
+                      Simpan
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={savingIdentity}
+                      onClick={() => setEditingIdentity(false)}
+                    >
+                      Batal
+                    </Button>
                   </div>
                 </div>
               ) : (
@@ -1285,7 +1404,11 @@ export default function MyPortfolio() {
                   className="h-7 px-2 text-xs"
                   onClick={() => {
                     setIdentityName(seriesName);
-                    setIdentityDescription(selectedSeries?.latest.description || portfolio.description || "");
+                    setIdentityDescription(
+                      selectedSeries?.latest.description ||
+                        portfolio.description ||
+                        "",
+                    );
                     setIdentityError(null);
                     setEditingIdentity(true);
                   }}
@@ -1698,8 +1821,8 @@ export default function MyPortfolio() {
                   </span>
                 </div>
                 <CardDescription className="max-w-2xl pt-1 leading-relaxed">
-                  Komposisi portofolio awal yang tersimpan dipakai langsung.
-                  GA hanya dijalankan pada tanggal rebalance berikutnya.
+                  Komposisi portofolio awal yang tersimpan dipakai langsung. GA
+                  hanya dijalankan pada tanggal rebalance berikutnya.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5 pt-5">
@@ -1840,7 +1963,8 @@ export default function MyPortfolio() {
 
                 {!rebalanceDateRangeValid && (
                   <p className="text-xs text-red-600">
-                    Tanggal akhir harus mencakup rebalance pertama pada {minRebalanceEndDate}
+                    Tanggal akhir harus mencakup rebalance pertama pada{" "}
+                    {minRebalanceEndDate}
                     dan tidak melewati {BACKTEST_DATA_MAX}.
                   </p>
                 )}
@@ -1922,8 +2046,8 @@ export default function MyPortfolio() {
                   >
                     {isRunningRebalance ? (
                       <>
-                        <Activity className="w-4 h-4" />{" "}
-                        Menjalankan Rebalance...
+                        <Activity className="w-4 h-4" /> Menjalankan
+                        Rebalance...
                       </>
                     ) : isPreviewingBear ? (
                       <>
@@ -1974,7 +2098,7 @@ export default function MyPortfolio() {
                 <p className="mt-2 text-xl font-semibold leading-snug tabular-nums text-slate-900 xl:text-2xl">
                   {displayPerformance?.final_nav != null
                     ? formattedRupiah(displayPerformance.final_nav)
-                    : performanceWindow?.isSegment
+                    : displayPerformance
                       ? "Belum tersedia"
                       : formattedRupiah(portfolio?.budget ?? budget)}
                 </p>
@@ -2032,14 +2156,64 @@ export default function MyPortfolio() {
             </Card>
           </div>
 
+          {mode === "backtest" &&
+            displayPerformance?.accounting_status &&
+            displayPerformance.accounting_status !== "verified" && (
+              <div
+                role="status"
+                className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+              >
+                <p>
+                  {displayPerformance.price_accounting_status !== "verified"
+                    ? `Pembukuan harga historis belum terverifikasi untuk periode ${displayPerformance.start_date.slice(0, 10)} hingga ${displayPerformance.end_date.slice(0, 10)}.`
+                    : "Performa total masih berupa estimasi karena cakupan atau basis dividen belum lengkap."}
+                </p>
+                {!!displayPerformance.price_accounting_reasons?.length && (
+                  <details className="mt-2">
+                    <summary className="cursor-pointer">Lihat penyebab</summary>
+                    <ul className="mt-1 list-disc pl-5">
+                      {displayPerformance.price_accounting_reasons.map(
+                        (reason) => (
+                          <li key={reason}>{reason}</li>
+                        ),
+                      )}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            )}
+          {/* {mode === "backtest" && !!displayPerformance?.rights_issue_events?.length && (
+            <details className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
+              <summary className="cursor-pointer font-medium">HMETD dibiarkan kedaluwarsa</summary>
+              <p className="mt-2">Hak bernilai nol dalam simulasi. Jumlah saham dan kas tetap sama.</p>
+              <ul className="mt-1 list-disc pl-5">
+                {displayPerformance.rights_issue_events.map((event) => (
+                  <li key={`${event.ticker}-${event.ex_date}`}>
+                    {event.ticker} · Ex-date {event.ex_date}
+                    {event.rights_entitled !== null && ` · ${event.rights_entitled.toLocaleString("id-ID")} hak`}
+                    {event.last_exercise_date && ` · Batas penebusan ${event.last_exercise_date}`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )} */}
           <PortfolioReturnSummary metrics={returnMetrics} />
+          {(displayPerformance?.estimated_price_sessions ?? 0) > 0 && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              Performa dan risiko memakai harga valuasi estimasi pada{" "}
+              {displayPerformance?.estimated_price_sessions} sesi.
+            </p>
+          )}
 
           {mode === "backtest" &&
             displayPerformance &&
             performancePortfolioId && (
               <RiskEvaluationPanel
                 key={`${performanceRequestKey}:${portfolio.id}:${displayPerformance.start_date}:${displayPerformance.end_date}:${displayPerformance.final_nav}:${performanceScope}`}
-                portfolioId={performanceWindow?.evaluationPortfolioId ?? performancePortfolioId}
+                portfolioId={
+                  performanceWindow?.evaluationPortfolioId ??
+                  performancePortfolioId
+                }
                 profile={portfolio.risk_profile}
                 startDate={displayPerformance.start_date}
                 endDate={displayPerformance.end_date}
@@ -2167,7 +2341,7 @@ export default function MyPortfolio() {
                       )}
                       {displayPerformance.missing_price_tickers.length > 0 && (
                         <p className="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                          Harga tidak tersedia untuk:{" "}
+                          Harga valuasi sempat tidak tersedia untuk{" "}
                           {displayPerformance.missing_price_tickers.join(", ")}.
                         </p>
                       )}
@@ -2266,15 +2440,37 @@ export default function MyPortfolio() {
                         dimiliki; kas mengikuti harga acuan.
                       </p>
                     )}
-                  {mode === "live" && portfolio.status_portofolio !== "active" && selectedSeries?.latest.status_portofolio === "active" && (
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <span>Posisi historis hanya dapat dilihat. Lot dan harga beli dapat diedit pada posisi terbaru.</span>
-                      <Button size="sm" variant="outline" onClick={() => {
-                        setPerformanceView({ key: location.key, scope: "period" });
-                        setPortfolio(selectedSeries.latest);
-                      }}>Lihat posisi terbaru</Button>
-                    </div>
-                  )}
+                  {mode === "live" &&
+                    portfolio.status_portofolio !== "active" &&
+                    selectedSeries?.latest.status_portofolio === "active" && (
+                      <div className="flex items-center gap-2 text-xs text-slate-500">
+                        <span>
+                          Posisi historis hanya dapat dilihat. Lot dan harga
+                          beli dapat diedit pada posisi terbaru.
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setPerformanceView({
+                              key: location.key,
+                              scope: "period",
+                            });
+                            setPortfolio(selectedSeries.latest);
+                          }}
+                        >
+                          Lihat posisi terbaru
+                        </Button>
+                      </div>
+                    )}
+                  {mode === "backtest" &&
+                    portfolio.status_portofolio === "active_backtest" && (
+                      <p className="text-xs text-slate-500">
+                        Koreksi average beli memperbarui basis biaya posisi.
+                        {!portfolio.parent_portofolio_id &&
+                          " Pilih Koreksi transaksi awal untuk mengubah harga eksekusi dan lot serta menghitung ulang sisa modal."}
+                      </p>
+                    )}
                   {portfolio.holdings_edited && (
                     <p className="text-xs text-slate-500">
                       Posisi telah disesuaikan. Skor GA mengacu pada rekomendasi
@@ -2326,8 +2522,10 @@ export default function MyPortfolio() {
                           const isEditing = editingTicker === item.name;
                           const isSaving = savingTicker === item.name;
                           const canEdit =
-                            mode === "live" &&
-                            portfolio.status_portofolio === "active";
+                            mode === "live"
+                              ? portfolio.status_portofolio === "active"
+                              : portfolio.status_portofolio ===
+                                  "active_backtest" && !!item.itemId;
                           return (
                             <TableRow key={item.name}>
                               <TableCell className="font-bold text-slate-900 whitespace-nowrap">
@@ -2347,10 +2545,50 @@ export default function MyPortfolio() {
                               <TableCell>
                                 {isEditing ? (
                                   <div className="flex flex-col gap-1">
+                                    {mode === "backtest" &&
+                                      !portfolio.parent_portofolio_id && (
+                                        <label className="flex items-center gap-2 whitespace-nowrap text-xs">
+                                          <input
+                                            type="checkbox"
+                                            checked={editInitialTrade}
+                                            disabled={isSaving}
+                                            onChange={(event) => {
+                                              const correctTrade =
+                                                event.target.checked;
+                                              const price = correctTrade
+                                                ? Number(
+                                                    portfolio
+                                                      .execution_prices?.[
+                                                      item.name
+                                                    ] ??
+                                                      hargaAcuanPerLembar(item),
+                                                  )
+                                                : (hargaBeliTerpakai(item) ??
+                                                  hargaAcuanPerLembar(item));
+                                              setEditInitialTrade(correctTrade);
+                                              setEditLots(
+                                                item.lot.toLocaleString(
+                                                  "id-ID",
+                                                ),
+                                              );
+                                              setEditValue(
+                                                formatRupiahInput(
+                                                  price.toLocaleString(
+                                                    "id-ID",
+                                                    { useGrouping: false },
+                                                  ),
+                                                ),
+                                              );
+                                              setEditError(null);
+                                            }}
+                                          />
+                                          Koreksi transaksi awal
+                                        </label>
+                                      )}
                                     <div className="flex items-center gap-2">
                                       <RupiahInput
                                         autoFocus
-                                        aria-label={`Average beli ${item.name}`}
+                                        aria-label={`${editInitialTrade ? "Harga eksekusi awal" : "Average beli"} ${item.name}`}
                                         aria-invalid={!!editError}
                                         value={editValue}
                                         onValueChange={(value) => {
@@ -2412,13 +2650,10 @@ export default function MyPortfolio() {
                                       disabled={!canEdit}
                                       title={
                                         canEdit
-                                          ? "Edit lot dan average beli"
-                                          : mode === "backtest"
-                                            ? "Harga beli hanya bisa diubah pada portofolio live"
-                                            : portfolio.status_portofolio !==
-                                                "active"
-                                              ? "Harga beli portofolio lama tidak dapat diubah"
-                                              : "item_id tidak tersedia dari backend"
+                                          ? mode === "backtest"
+                                            ? "Koreksi average beli"
+                                            : "Edit lot dan average beli"
+                                          : "Koreksi harga beli tersedia untuk posisi aktif"
                                       }
                                       className="h-8 w-8 text-slate-400 hover:text-blue-600"
                                     >
@@ -2428,7 +2663,8 @@ export default function MyPortfolio() {
                                 )}
                               </TableCell>
                               <TableCell className="font-medium text-slate-700 whitespace-nowrap">
-                                {isEditing ? (
+                                {isEditing &&
+                                (mode === "live" || editInitialTrade) ? (
                                   <RupiahInput
                                     aria-label={`Jumlah lot ${item.name}`}
                                     value={editLots}
@@ -2458,17 +2694,28 @@ export default function MyPortfolio() {
                   </div>
                   {delayedExecutions.length > 0 && (
                     <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-slate-700">
-                      <p className="font-semibold text-slate-900">Transaksi tertunda dari rebalance ini</p>
+                      <p className="font-semibold text-slate-900">
+                        Transaksi tertunda dari rebalance ini
+                      </p>
                       <p className="mt-1 text-xs text-slate-600">
-                        {performanceScope === "period" ? "Kepemilikan pada tabel mencatat posisi saat rebalance. " : "Kepemilikan pada tabel mencatat posisi terakhir. "}
-                        Transaksi berikut terlaksana setelah saham kembali dapat diperdagangkan dan termasuk dalam rebalance yang sama.
+                        {performanceScope === "period"
+                          ? "Kepemilikan pada tabel mencatat posisi saat rebalance. "
+                          : "Kepemilikan pada tabel mencatat posisi terakhir. "}
+                        Transaksi berikut terlaksana setelah saham kembali dapat
+                        diperdagangkan dan termasuk dalam rebalance yang sama.
                       </p>
                       <ul className="mt-2 space-y-1">
-                        {delayedExecutions.map(fill => (
+                        {delayedExecutions.map((fill) => (
                           <li key={fill.key}>
-                            <strong>{fill.ticker}</strong> · {fill.lots.toLocaleString("id-ID")} lot {fill.action}
-                            {fill.date ? ` pada ${fill.date}` : " pada tanggal yang belum tersedia"}
-                            {fill.price !== null && Number.isFinite(fill.price) && fill.price > 0
+                            <strong>{fill.ticker}</strong> ·{" "}
+                            {fill.lots.toLocaleString("id-ID")} lot{" "}
+                            {fill.action}
+                            {fill.date
+                              ? ` pada ${fill.date}`
+                              : " pada tanggal yang belum tersedia"}
+                            {fill.price !== null &&
+                            Number.isFinite(fill.price) &&
+                            fill.price > 0
                               ? ` dengan harga ${formattedRupiah(fill.price)} per lembar.`
                               : "; harga eksekusi belum tersedia."}
                           </li>
@@ -2628,16 +2875,33 @@ export default function MyPortfolio() {
             <div className="lg:col-span-3">
               <Card className="border-border bg-card shadow-sm">
                 <CardHeader>
-                  <CardTitle className="text-xl text-foreground">Memahami pilihan portofolio</CardTitle>
-                  <CardDescription>Pertimbangan kombinasi saham, arti metrik, dan risiko yang perlu Anda pahami.</CardDescription>
+                  <CardTitle className="text-xl text-foreground">
+                    Memahami pilihan portofolio
+                  </CardTitle>
+                  <CardDescription>
+                    Pertimbangan kombinasi saham, arti metrik, dan risiko yang
+                    perlu Anda pahami.
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
-                  {portfolio ? <PortfolioExplanation portfolio={portfolio}>
-                    <PortfolioNewsContext key={portfolio.id} portfolioId={portfolio.id}
-                      news={portfolio.rebalance_diagnostics?.news_context?.status === "unavailable"
-                        ? undefined : portfolio.rebalance_diagnostics?.news_context} />
-                  </PortfolioExplanation> :
-                    <p className="text-sm text-muted-foreground">Analisis tersedia setelah portofolio selesai dibuat.</p>}
+                  {portfolio ? (
+                    <PortfolioExplanation portfolio={portfolio}>
+                      <PortfolioNewsContext
+                        key={portfolio.id}
+                        portfolioId={portfolio.id}
+                        news={
+                          portfolio.rebalance_diagnostics?.news_context
+                            ?.status === "unavailable"
+                            ? undefined
+                            : portfolio.rebalance_diagnostics?.news_context
+                        }
+                      />
+                    </PortfolioExplanation>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Analisis tersedia setelah portofolio selesai dibuat.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             </div>
@@ -2645,7 +2909,11 @@ export default function MyPortfolio() {
         </>
       )}
       {isRunningRebalance && (
-        <PortfolioProgressDialog store={analysis.store} rebalance onCancel={analysis.cancel} />
+        <PortfolioProgressDialog
+          store={analysis.store}
+          rebalance
+          onCancel={analysis.cancel}
+        />
       )}
       {liveBearPreview && (
         <BearMarketDialog

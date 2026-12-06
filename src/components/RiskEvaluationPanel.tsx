@@ -27,14 +27,25 @@ export function RiskEvaluationSummary({ risk }: { risk: RiskEvaluation }) {
       <p className="text-sm text-slate-600">{m.label}</p><p className="my-2 text-xl font-semibold tabular-nums">{m.value}</p>
       <p className="text-xs text-slate-500">{m.note}</p>
     </div>)}</div>
-    <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+    {assessment?.status === "no_limit" ? <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+      <p className="font-semibold">Tanpa batas atas volatilitas terhadap IHSG</p>
+      {assessment.actual_volatility_pct != null && <p className="mt-1">
+        Fluktuasi portofolio pada sesi pembanding {number(assessment.actual_volatility_pct)}.
+      </p>}
+    </div> : <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
       <p className="font-semibold">{assessment?.status === "within_limit" ? "Fluktuasi berada dalam batas eksperimen profil"
         : assessment?.status === "above_limit" ? "Fluktuasi melampaui batas eksperimen profil" : "Kesesuaian profil belum dapat dinilai"}</p>
       {assessment?.actual_volatility_pct != null && assessment.limit_volatility_pct != null
         ? <p className="mt-1">Fluktuasi portofolio {number(assessment.actual_volatility_pct)}; batas profil {profile} {number(assessment.limit_volatility_pct)} pada sesi pembanding yang sama.</p>
-        : <p className="mt-1">Memerlukan minimal {assessment?.minimum_sessions ?? 63} sesi portofolio dan IHSG yang valid.</p>}
+        : <p className="mt-1">
+          {risk.metric_eligibility?.profile_assessment === "unverified_dividend_nav"
+            ? "Data dividen perlu dilengkapi sebelum risiko profil dapat dinilai."
+            : risk.metric_eligibility?.profile_assessment === "unverified_nav"
+              ? "Pembukuan harga perlu diverifikasi sebelum risiko profil dapat dinilai."
+              : `Memerlukan minimal ${assessment?.minimum_sessions ?? 63} sesi portofolio dan IHSG yang valid.`}
+        </p>}
       <p className="mt-1 text-xs">{assessment?.notice ?? "Batas profil masih berupa aturan eksperimen TA, bukan toleransi kerugian pribadi."} MDD dan CVaR bersifat deskriptif; keduanya belum memiliki batas pribadi pengguna.</p>
-    </div>
+    </div>}
     <p className="text-xs text-slate-500">{risk.simulation_notice ?? "Angka mendeskripsikan simulasi backtest, bukan jaminan risiko di masa depan."}</p>
   </div>;
 }

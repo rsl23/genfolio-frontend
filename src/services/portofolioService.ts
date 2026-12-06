@@ -263,7 +263,7 @@ export const portofolioService = {
   updateHolding: async (
     portfolioId: string,
     ticker: string,
-    body: { jumlah_lot: number; harga_beli: number; expected_lots: number },
+    body: { jumlah_lot: number; harga_beli: number; expected_lots: number; correct_initial_trade?: boolean },
   ): Promise<ApiResponse<PortfolioData>> => {
     const response = await apiClient.patch<ApiResponse<PortfolioData>>(
       `/api/v1/portfolios/my-portfolio/${encodeURIComponent(portfolioId)}/holdings/${encodeURIComponent(ticker)}`, body,

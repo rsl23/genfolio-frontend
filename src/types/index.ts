@@ -156,6 +156,8 @@ export interface ExplanationMetric {
   value: number;
   unit: "percent" | "ratio" | "multiple" | "rupiah" | "percentage_point";
   meaning: string;
+  full_name?: string | null;
+  example?: string | null;
 }
 
 export interface StockExplanation {
@@ -482,6 +484,17 @@ export interface PortfolioPerformance extends Partial<PortfolioReturnMetrics> {
   dividend_income: number | null;
   /** Akumulasi biaya tersimpan; null bila pembukuan tidak terverifikasi. */
   transaction_costs: number | null;
+  accounting_status?: "verified" | "legacy_unverified" | "invalid";
+  price_accounting_status?: "verified" | "legacy_unverified" | "invalid";
+  price_accounting_reasons?: string[];
+  estimated_price_sessions?: number;
+  rights_issue_events?: {
+    ticker: string;
+    ex_date: string;
+    rights_entitled: number | null;
+    last_exercise_date: string | null;
+    expired_by_end: boolean | null;
+  }[];
   accounting_limitations: string[];
   series: PerformancePoint[];
 }
