@@ -471,6 +471,7 @@ export interface PortfolioPerformance extends Partial<PortfolioReturnMetrics> {
   start_date_adjusted: boolean;
   end_date: string;
   holdings: Record<string, number>; // { "BBCA": 2, "BBRI": 5 } — jumlah lot per emiten
+  evaluated_portfolio_id?: string;
   missing_price_tickers: string[];
   initial_capital: number | null;
   total_contributions?: number;

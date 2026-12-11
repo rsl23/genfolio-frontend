@@ -5,6 +5,10 @@ export interface RebalanceStep {
   snapshots: PortfolioData[];
 }
 
+export function snapshotDay(snapshot: PortfolioData): string {
+  return (snapshot.execution_date || snapshot.date_ref || snapshot.created_at).slice(0, 10);
+}
+
 /** Delayed fills belong to the originating decision, regardless of date distance. */
 export function groupRebalanceSteps(snapshots: PortfolioData[]): RebalanceStep[] {
   const steps: RebalanceStep[] = [];

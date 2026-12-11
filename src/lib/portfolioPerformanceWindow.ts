@@ -1,6 +1,6 @@
 import type { PortfolioData, PortfolioPerformance } from "@/types";
 import { calculateReturnMetrics } from "./portfolioReturnMetrics.ts";
-import { groupRebalanceSteps } from "./rebalanceSteps.ts";
+import { groupRebalanceSteps, snapshotDay } from "./rebalanceSteps.ts";
 
 export interface PortfolioPerformanceWindow {
   data: PortfolioPerformance;
@@ -9,9 +9,6 @@ export interface PortfolioPerformanceWindow {
   /** Match the requested snapshot to the same date window sent for evaluation. */
   evaluationPortfolioId: string;
 }
-
-const snapshotDay = (snapshot: PortfolioData) =>
-  (snapshot.execution_date || snapshot.date_ref || snapshot.created_at).slice(0, 10);
 
 /** One decision period includes its delayed executions; overall covers the full ledger. */
 export function selectPerformanceWindow(
@@ -22,14 +19,14 @@ export function selectPerformanceWindow(
 ): PortfolioPerformanceWindow {
   const overallWindow = {
     data: full, isSegment: false, nextExecutionDate: null,
-    evaluationPortfolioId: snapshots.at(-1)?.id ?? selectedId,
+    evaluationPortfolioId: full.evaluated_portfolio_id ?? snapshots.at(-1)?.id ?? selectedId,
   };
   if (scope === "overall") return overallWindow;
   const steps = groupRebalanceSteps(snapshots);
   const index = steps.findIndex(step => step.snapshots.some(snapshot => snapshot.id === selectedId));
   if (index < 0) return overallWindow;
   if (index === 0 && steps.length === 1) {
-    return { data: full, isSegment: true, nextExecutionDate: null, evaluationPortfolioId: selectedId };
+    return { ...overallWindow, isSegment: true };
   }
 
   const start = snapshotDay(steps[index].initial);
@@ -72,7 +69,9 @@ export function selectPerformanceWindow(
   return {
     isSegment: true,
     nextExecutionDate,
-    evaluationPortfolioId: selectedId,
+    evaluationPortfolioId: steps[index].snapshots.findLast(
+      (snapshot) => snapshotDay(snapshot) <= endDate,
+    )?.id ?? selectedId,
     data: {
       ...full,
       ...metrics,

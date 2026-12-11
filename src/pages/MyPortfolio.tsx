@@ -22,7 +22,11 @@ import { Input } from "@/components/ui/input";
 import { RupiahInput } from "@/components/ui/rupiah-input";
 import { formatRupiahInput, parseRupiahInput } from "@/lib/rupiahInput";
 import { groupPortfolioSeries } from "@/lib/portfolioSeries";
-import { groupRebalanceSteps, deferredExecutions } from "@/lib/rebalanceSteps";
+import {
+  deferredExecutions,
+  groupRebalanceSteps,
+  snapshotDay,
+} from "@/lib/rebalanceSteps";
 import { selectPerformanceWindow } from "@/lib/portfolioPerformanceWindow";
 import { performanceReturnMetrics } from "@/lib/portfolioReturnMetrics";
 import PortfolioReturnSummary from "@/components/PortfolioReturnSummary";
@@ -79,7 +83,6 @@ import { portofolioService } from "@/services/portofolioService";
 import {
   BACKTEST_DATA_MAX,
   BACKTEST_DATA_MIN,
-  addDaysIso,
   addMonthsIso,
   defaultBacktestEndDate,
   getBacktestDateRef,
@@ -207,15 +210,14 @@ const PerformanceChart = memo(function PerformanceChart({
           height={36}
           wrapperStyle={{ paddingBottom: "20px" }}
         />
-        {/* dot={false}: ratusan lingkaran SVG per garis adalah biaya render
-            terbesar Recharts — cukup activeDot yang muncul saat hover */}
+        {/* Satu sesi perlu marker karena belum membentuk garis. */}
         <Line
           type="monotone"
           dataKey="portfolio"
           name="TWR Portofolio (%)"
           stroke={portfolioLineColor}
           strokeWidth={3}
-          dot={false}
+          dot={data.length === 1}
           activeDot={{ r: 6 }}
           isAnimationActive={false}
         />
@@ -225,7 +227,7 @@ const PerformanceChart = memo(function PerformanceChart({
           name="Return IHSG (%)"
           stroke="#e0a83a"
           strokeWidth={2}
-          dot={false}
+          dot={data.length === 1}
           activeDot={{ r: 5 }}
           isAnimationActive={false}
         />
@@ -302,7 +304,7 @@ export default function MyPortfolio() {
     key: string;
     scope: "period" | "overall";
   }>(() => ({ key: location.key, scope: "period" }));
-  const performanceScope =
+  const requestedPerformanceScope =
     performanceView.key === location.key ? performanceView.scope : "period";
   const [allSnapshots, setAllSnapshots] = useState<PortfolioData[]>([]);
   const [snapshotHistoryError, setSnapshotHistoryError] = useState(false);
@@ -369,13 +371,18 @@ export default function MyPortfolio() {
   const selectedStep = rebalanceSteps.find((step) =>
     step.snapshots.some((snapshot) => snapshot.id === portfolio?.id),
   );
-  const delayedExecutions = selectedStep
-    ? deferredExecutions(selectedStep)
-    : [];
-  const remainingSignals =
-    selectedStep?.snapshots.at(-1)?.deferred_signals ??
-    portfolio?.deferred_signals ??
-    [];
+  const rootSnapshot =
+    selectedSeries?.root ??
+    (portfolio && !portfolio.parent_portofolio_id ? portfolio : null);
+  const minEndDate = rootSnapshot ? snapshotDay(rootSnapshot) : BACKTEST_DATA_MIN;
+  const isEndDateValid = endDate >= minEndDate && endDate <= BACKTEST_DATA_MAX;
+  const performanceScope =
+    mode === "backtest" &&
+    isEndDateValid &&
+    selectedStep &&
+    endDate < snapshotDay(selectedStep.initial)
+      ? "overall"
+      : requestedPerformanceScope;
   // A direct link to a delayed fill opens its originating rebalance entry.
   useEffect(() => {
     if (
@@ -424,10 +431,6 @@ export default function MyPortfolio() {
     : null;
   const effectivePerformance =
     performanceSourceKey === performanceRequestKey ? performance : null;
-  const latestSnapshotDay =
-    selectedSeries?.latest.execution_date?.slice(0, 10) ??
-    selectedSeries?.latest.date_ref?.slice(0, 10) ??
-    dateRef;
   const performanceWindow = useMemo(
     () =>
       effectivePerformance && portfolio && selectedSeries
@@ -441,6 +444,24 @@ export default function MyPortfolio() {
     [effectivePerformance, portfolio, selectedSeries, performanceScope],
   );
   const displayPerformance = performanceWindow?.data ?? effectivePerformance;
+  const holdingsEndDate = effectivePerformance?.end_date.slice(0, 10) ?? endDate;
+  const holdingsPortfolio =
+    mode === "backtest" && performanceScope === "overall" && isEndDateValid
+      ? selectedSeries?.snapshots.findLast(
+          (snapshot) => snapshotDay(snapshot) <= holdingsEndDate,
+        ) ?? portfolio
+      : portfolio;
+  const holdingsStep = rebalanceSteps.find((step) =>
+    step.snapshots.some((snapshot) => snapshot.id === holdingsPortfolio?.id),
+  );
+  const delayedExecutions = holdingsStep
+    ? deferredExecutions(holdingsStep).filter(
+        (fill) => mode !== "backtest" || !fill.date || fill.date <= holdingsEndDate,
+      )
+    : [];
+  const remainingSignals =
+    (performanceScope === "period" ? holdingsStep?.snapshots.at(-1) : holdingsPortfolio)
+      ?.deferred_signals ?? holdingsPortfolio?.deferred_signals ?? [];
   const returnMetrics = useMemo(
     () =>
       displayPerformance ? performanceReturnMetrics(displayPerformance) : null,
@@ -588,18 +609,11 @@ export default function MyPortfolio() {
         setPerformanceError(null);
         return;
       }
-      // end_date minimal = HARI SETELAH tanggal simulasi (date_ref + 1),
-      // supaya kurva performa selalu punya minimal 2 titik data.
-      if (
-        mode === "backtest" &&
-        latestSnapshotDay &&
-        endDate <= latestSnapshotDay
-      ) {
+      if (mode === "backtest" && !isEndDateValid) {
         setPerformance(null);
         setPerformanceSourceKey(null);
         setPerformanceError(
-          `Tanggal akhir kurva (${endDate}) harus setelah snapshot terakhir ` +
-            `(${latestSnapshotDay}). Pilih minimal ${addDaysIso(latestSnapshotDay, 1)}.`,
+          `Pilih tanggal performa antara ${minEndDate} dan ${BACKTEST_DATA_MAX}.`,
         );
         return;
       }
@@ -646,7 +660,8 @@ export default function MyPortfolio() {
     performancePortfolioId,
     performanceRequestKey,
     endDate,
-    latestSnapshotDay,
+    isEndDateValid,
+    minEndDate,
     holdingsRevision,
   ]);
 
@@ -981,7 +996,7 @@ export default function MyPortfolio() {
     mainPriority: "a",
   };
   const riskProfile =
-    portfolio?.risk_profile ?? state?.riskProfile ?? "Konservatif";
+    holdingsPortfolio?.risk_profile ?? state?.riskProfile ?? "Konservatif";
   const budget = portfolio?.budget ?? Number(formData.capital);
 
   const formattedRupiah = (value: number) =>
@@ -998,14 +1013,14 @@ export default function MyPortfolio() {
           (snapshot) => snapshot.id === portfolio.parent_portofolio_id,
         )?.allocations ?? [])
       : [];
-  const holdings = portfolio
+  const holdings = holdingsPortfolio
     ? [
-        ...portfolio.allocations,
+        ...holdingsPortfolio.allocations,
         ...previousAllocations
           .filter(
             (old) =>
               old.lots > 0 &&
-              !portfolio.allocations.some(
+              !holdingsPortfolio.allocations.some(
                 (current) => current.ticker === old.ticker,
               ),
           )
@@ -1016,7 +1031,7 @@ export default function MyPortfolio() {
             allocation: 0,
             weight: 0,
             price_per_lot:
-              (portfolio.execution_prices?.[old.ticker] ??
+              (holdingsPortfolio.execution_prices?.[old.ticker] ??
                 old.price_per_lot / 100) * 100,
           })),
       ].map((a) => ({
@@ -1291,7 +1306,7 @@ export default function MyPortfolio() {
 
   const hasPerformanceData =
     performanceChartData.filter((point) => point.portfolio !== null).length >=
-    2;
+    (mode === "backtest" && performanceChartData.length === 1 ? 1 : 2);
   const lastPoint =
     performanceChartData[performanceChartData.length - 1] ?? null;
 
@@ -1314,14 +1329,6 @@ export default function MyPortfolio() {
         : null;
   const gainOnPaidCapitalPct = returnMetrics?.cash_return_pct ?? null;
   const latestPerformancePoint = displayPerformance?.series.at(-1) ?? null;
-
-  // ===== Batas date picker end_date (mode backtest) =====
-  // Minimal HARI SETELAH tanggal simulasi (date_ref + 1) agar kurva punya
-  // minimal 2 titik data, maksimal data historis terakhir (BACKTEST_DATA_MAX).
-  const minEndDate = latestSnapshotDay
-    ? addDaysIso(latestSnapshotDay, 1)
-    : BACKTEST_DATA_MIN;
-  const isEndDateValid = endDate >= minEndDate && endDate <= BACKTEST_DATA_MAX;
 
   if (!portfolio) {
     return (
@@ -1556,13 +1563,20 @@ export default function MyPortfolio() {
             >
               <span className="block text-xs font-semibold">Keseluruhan</span>
               <span className="mt-0.5 block text-xs opacity-75">
-                Awal hingga data terakhir
+                {mode === "backtest"
+                  ? "Awal hingga tanggal pilihan"
+                  : "Awal hingga data terakhir"}
               </span>
             </button>
             {rebalanceSteps.map(({ initial: snapshot }, index) => (
               <button
                 key={snapshot.id}
                 type="button"
+                disabled={
+                  mode === "backtest" &&
+                  isEndDateValid &&
+                  snapshotDay(snapshot) > endDate
+                }
                 aria-pressed={
                   performanceScope === "period" && portfolio.id === snapshot.id
                 }
@@ -1575,7 +1589,7 @@ export default function MyPortfolio() {
                     setDateRef(snapshotDate);
                   }
                 }}
-                className={`min-w-36 shrink-0 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${performanceScope === "period" && portfolio.id === snapshot.id ? "border-primary bg-primary/5 text-primary" : "border-slate-200 text-slate-700 hover:border-primary/40"}`}
+                className={`min-w-36 shrink-0 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${performanceScope === "period" && portfolio.id === snapshot.id ? "border-primary bg-primary/5 text-primary" : "border-slate-200 text-slate-700 hover:border-primary/40"}`}
               >
                 <span className="block text-xs font-semibold">
                   {index === 0 ? "Portofolio awal" : `Rebalance ${index}`}
@@ -2147,7 +2161,7 @@ export default function MyPortfolio() {
                   {riskProfile}
                 </p>
                 <p className="mt-2 text-xs text-slate-500">
-                  {portfolio?.n_active ?? holdings.length} saham
+                  {holdingsPortfolio?.n_active ?? holdings.length} saham
                   {displayPerformance
                     ? ` · Data s.d. ${displayPerformance.end_date.slice(0, 10)}`
                     : ""}
@@ -2198,12 +2212,6 @@ export default function MyPortfolio() {
             </details>
           )} */}
           <PortfolioReturnSummary metrics={returnMetrics} />
-          {(displayPerformance?.estimated_price_sessions ?? 0) > 0 && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              Performa dan risiko memakai harga valuasi estimasi pada{" "}
-              {displayPerformance?.estimated_price_sessions} sesi.
-            </p>
-          )}
 
           {mode === "backtest" &&
             displayPerformance &&
@@ -2214,10 +2222,13 @@ export default function MyPortfolio() {
                   performanceWindow?.evaluationPortfolioId ??
                   performancePortfolioId
                 }
-                profile={portfolio.risk_profile}
+                profile={riskProfile}
                 startDate={displayPerformance.start_date}
                 endDate={displayPerformance.end_date}
-                overallPortfolioId={performancePortfolioId}
+                overallPortfolioId={
+                  effectivePerformance?.evaluated_portfolio_id ??
+                  performancePortfolioId
+                }
                 overallStartDate={effectivePerformance?.start_date}
                 overallEndDate={effectivePerformance?.end_date}
                 backtest={true}
@@ -2231,7 +2242,9 @@ export default function MyPortfolio() {
                 <CardTitle className="text-lg">Alokasi Saham</CardTitle>
                 <CardDescription>
                   {performanceScope === "overall"
-                    ? "Komposisi saham pada snapshot terakhir"
+                    ? mode === "backtest"
+                      ? "Komposisi saham pada akhir rentang performa"
+                      : "Komposisi saham pada snapshot terakhir"
                     : "Proporsi saham pada periode yang dipilih"}
                 </CardDescription>
               </CardHeader>
@@ -2519,13 +2532,14 @@ export default function MyPortfolio() {
                         {holdings.map((item) => {
                           const acuan = hargaAcuanPerLembar(item);
                           const averageBeli = hargaBeliTerpakai(item);
-                          const isEditing = editingTicker === item.name;
                           const isSaving = savingTicker === item.name;
                           const canEdit =
                             mode === "live"
                               ? portfolio.status_portofolio === "active"
-                              : portfolio.status_portofolio ===
-                                  "active_backtest" && !!item.itemId;
+                              : holdingsPortfolio?.id === portfolio.id &&
+                                portfolio.status_portofolio === "active_backtest" &&
+                                !!item.itemId;
+                          const isEditing = canEdit && editingTicker === item.name;
                           return (
                             <TableRow key={item.name}>
                               <TableCell className="font-bold text-slate-900 whitespace-nowrap">

@@ -121,3 +121,11 @@ test("single-snapshot and missing-selection windows keep evaluation identity con
   assert.equal(fallback.evaluationPortfolioId, snapshots.at(-1)?.id);
   assert.equal(fallback.data, full);
 });
+
+test("a historical cutoff uses the last evaluated snapshot for overall risk", () => {
+  const early = { ...full, end_date: "2021-01-01", series: points.slice(0, 1),
+    evaluated_portfolio_id: "root" };
+  const window = selectPerformanceWindow(early, snapshots, "rebalance", "overall");
+  assert.equal(window.evaluationPortfolioId, "root");
+  assert.equal(window.data.series.length, 1);
+});
