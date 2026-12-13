@@ -15,7 +15,7 @@ export const BACKTEST_DATA_MAX = "2026-08-13";
  * (BACKTEST_DATA_MIN) agar GA selalu mendapat histori yang panjang sebelum
  * tanggal simulasi. Batas atas = data historis terakhir yang tersedia.
  */
-export const BACKTEST_PICKER_MIN = "2016-01-01";
+export const BACKTEST_PICKER_MIN = "2016-04-21";
 export const BACKTEST_PICKER_MAX = BACKTEST_DATA_MAX;
 
 // Kunci localStorage — dipakai agar mode yang dipilih tetap konsisten

@@ -1,17 +1,17 @@
-import type { PortfolioData } from "@/types";
+import type { PortfolioData, PortfolioListSnapshot } from "@/types";
 
-export interface RebalanceStep {
-  initial: PortfolioData;
-  snapshots: PortfolioData[];
+export interface RebalanceStep<T extends PortfolioListSnapshot = PortfolioData> {
+  initial: T;
+  snapshots: T[];
 }
 
-export function snapshotDay(snapshot: PortfolioData): string {
+export function snapshotDay(snapshot: PortfolioListSnapshot): string {
   return (snapshot.execution_date || snapshot.date_ref || snapshot.created_at).slice(0, 10);
 }
 
 /** Delayed fills belong to the originating decision, regardless of date distance. */
-export function groupRebalanceSteps(snapshots: PortfolioData[]): RebalanceStep[] {
-  const steps: RebalanceStep[] = [];
+export function groupRebalanceSteps<T extends PortfolioListSnapshot>(snapshots: T[]): RebalanceStep<T>[] {
+  const steps: RebalanceStep<T>[] = [];
   for (const snapshot of snapshots) {
     const previous = steps.at(-1);
     if (snapshot.rebalance_diagnostics?.deferred_fill === true && previous &&

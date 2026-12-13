@@ -3,6 +3,7 @@ import { isAxiosError } from "axios";
 import { readPortfolioResponse, type PortfolioProgress } from "@/lib/portfolioProgress";
 import type {
   PortfolioData,
+  PortfolioListSnapshot,
   ApiResponse,
   MarketData,
   PortfolioPerformance,
@@ -156,8 +157,9 @@ export const portofolioService = {
     }
   },
   /**
-   * Ambil SEMUA portofolio milik user (identitas dari JWT) pada mode terpilih.
-   * GET /api/v1/portfolios/my-portofolio/all
+   * Ambil portofolio milik user (identitas dari JWT).
+   * Jika seriesId diisi, backend hanya memuat rangkaian snapshot terkait.
+   * GET /api/v1/portfolios/my-portfolio/all
    *
    * Mode dibedakan backend lewat query param `backtest`:
    * - backtest=false (default) -> portofolio LIVE
@@ -170,18 +172,28 @@ export const portofolioService = {
    */
   getAllMyPortofolios: async (
     backtest = false,
+    signal?: AbortSignal,
+    seriesId?: string,
   ): Promise<ApiResponse<PortfolioData[]>> => {
+    const response = await apiClient.get<ApiResponse<PortfolioData[]>>(
+      "/api/v1/portfolios/my-portfolio/all",
+      { params: { backtest, series_id: seriesId }, signal },
+    );
+    return response.data;
+  },
+  getPortfolioSummaries: async (
+    backtest: boolean, signal?: AbortSignal,
+  ): Promise<ApiResponse<PortfolioListSnapshot[]>> => {
     try {
-      const response = await apiClient.get<ApiResponse<PortfolioData[]>>(
-        "/api/v1/portfolios/my-portfolio/all",
-        { params: { backtest } },
-      );
-      console.log(
-        "Response from /api/v1/portfolios/my-portofolio/all:",
-        response.data,
+      const response = await apiClient.get<ApiResponse<PortfolioListSnapshot[]>>(
+        "/api/v1/portfolios/my-portfolio/summaries",
+        { params: { backtest }, signal },
       );
       return response.data;
     } catch (error) {
+      if (isAxiosError(error) && [404, 405].includes(error.response?.status ?? 0)) {
+        return portofolioService.getAllMyPortofolios(backtest, signal);
+      }
       throw error;
     }
   },
@@ -236,24 +248,17 @@ export const portofolioService = {
   portfolioPerformance: async (
     portfolioId: string,
     params: PortfolioPerformanceParams = {},
+    signal?: AbortSignal,
   ): Promise<ApiResponse<PortfolioPerformance>> => {
-    try {
-      // Query param: backtest selalu dikirim (default false = live),
-      // end_date hanya bila diberikan.
-      const query: Record<string, string | boolean> = {
-        backtest: params.backtest ?? false,
-      };
-      if (params.endDate) query.end_date = params.endDate;
-
-      const response = await apiClient.get<ApiResponse<PortfolioPerformance>>(
-        `/api/v1/portfolios/portfolio_performance/${portfolioId}`,
-        { params: query },
-      );
-      console.log(response.data);
-      return response.data;
-    } catch (error) {
-      throw error;
-    }
+    const query: Record<string, string | boolean> = {
+      backtest: params.backtest ?? false,
+    };
+    if (params.endDate) query.end_date = params.endDate;
+    const response = await apiClient.get<ApiResponse<PortfolioPerformance>>(
+      `/api/v1/portfolios/portfolio_performance/${portfolioId}`,
+      { params: query, signal },
+    );
+    return response.data;
   },
   /**
    * Mengubah harga beli (per lembar, IDR) pada satu item portofolio ACTIVE

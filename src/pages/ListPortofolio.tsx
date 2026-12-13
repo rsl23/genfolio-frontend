@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { Link, useNavigate } from "react-router-dom";
 import { Line, LineChart, ResponsiveContainer, Tooltip } from "recharts";
@@ -8,11 +8,11 @@ import { Input } from "@/components/ui/input";
 import PortfolioModeToggle from "@/components/PortfolioModeToggle";
 import { getBacktestDateRef, getPortfolioMode, setBacktestDateRef, setCachedPortfolio, setPortfolioMode } from "@/lib/portfolioMode";
 import { groupPortfolioSeries, type PortfolioSeries } from "@/lib/portfolioSeries";
-import { selectPerformanceWindow } from "@/lib/portfolioPerformanceWindow";
+import { initialPerformanceTarget, selectPerformanceWindow } from "@/lib/portfolioPerformanceWindow";
 import { groupRebalanceSteps } from "@/lib/rebalanceSteps";
 import { filterPortfolioSeries, isPortfolioSeriesActive, portfolioTickers, sortPortfolioSeries, type PortfolioListSort } from "@/lib/portfolioListFilters";
 import { portofolioService } from "@/services/portofolioService";
-import type { PortfolioData, PortfolioMode, PortfolioPerformance } from "@/types";
+import type { PortfolioListSnapshot, PortfolioMode, PortfolioPerformance } from "@/types";
 
 const formatRupiah = (value: number) => new Intl.NumberFormat("id-ID", {
   style: "currency", currency: "IDR", maximumFractionDigits: 2,
@@ -29,9 +29,11 @@ const formatDate = (value: string | null | undefined) => {
   });
 };
 
-type PerformancePreview = { status: "ready"; data: PortfolioPerformance } | { status: "error" };
+type PreviewPerformance = Pick<PortfolioPerformance, "final_nav" | "total_return_pct" | "end_date" | "series">;
+type PerformancePreview = { status: "ready"; data: PreviewPerformance } | { status: "error" };
+type ListedSeries = PortfolioSeries<PortfolioListSnapshot>;
 
-function PerformanceChart({ performance }: { performance: PortfolioPerformance }) {
+const PerformanceChart = memo(function PerformanceChart({ performance }: { performance: PreviewPerformance }) {
   const points = performance.series.filter((point) => point.portfolio_return !== null);
   if (points.length < 2) return <p className="flex h-24 items-center justify-center text-xs text-slate-500">Grafik belum cukup data.</p>;
 
@@ -57,12 +59,12 @@ function PerformanceChart({ performance }: { performance: PortfolioPerformance }
       </ResponsiveContainer>
     </div>
   );
-}
+});
 
 export default function ListPortofolio() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<PortfolioMode>(() => getPortfolioMode());
-  const [portfolios, setPortfolios] = useState<PortfolioData[]>([]);
+  const [portfolios, setPortfolios] = useState<PortfolioListSnapshot[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -82,22 +84,26 @@ export default function ListPortofolio() {
     [series, mode, searchQuery, tickerFilter],
   );
   const isPerformanceSort = sortBy === "return-asc" || sortBy === "return-desc";
+  const datedSeries = useMemo(
+    () => sortPortfolioSeries(filteredSeries, mode, isPerformanceSort ? "date-desc" : sortBy),
+    [filteredSeries, mode, sortBy, isPerformanceSort],
+  );
   const performanceReturns = useMemo(() => Object.fromEntries(filteredSeries.map((item) => {
     const preview = previews[item.latest.id];
-    const value = preview?.status === "ready"
-      ? selectPerformanceWindow(preview.data, item.snapshots, item.root.id).data.total_return_pct
-      : null;
+    const value = preview?.status === "ready" ? preview.data.total_return_pct : null;
     return [item.root.id, value];
   })), [filteredSeries, previews]);
+  const isPerformanceSortLoading = isPerformanceSort && filteredSeries.some((item) => !previews[item.latest.id]);
   const sortedSeries = useMemo(
-    () => sortPortfolioSeries(filteredSeries, mode, sortBy, performanceReturns),
-    [filteredSeries, mode, sortBy, performanceReturns],
+    () => isPerformanceSort && !isPerformanceSortLoading
+      ? sortPortfolioSeries(filteredSeries, mode, sortBy, performanceReturns)
+      : datedSeries,
+    [datedSeries, filteredSeries, mode, sortBy, isPerformanceSort, isPerformanceSortLoading, performanceReturns],
   );
   const previewTargets = useMemo(
-    () => isPerformanceSort ? filteredSeries : sortPortfolioSeries(filteredSeries, mode, sortBy).slice(0, visibleCount),
-    [isPerformanceSort, filteredSeries, mode, sortBy, visibleCount],
+    () => isPerformanceSort ? datedSeries : datedSeries.slice(0, visibleCount),
+    [isPerformanceSort, datedSeries, visibleCount],
   );
-  const isPerformanceSortLoading = isPerformanceSort && filteredSeries.some((item) => !previews[item.latest.id]);
   const completedPerformanceCount = filteredSeries.filter((item) => Boolean(previews[item.latest.id])).length;
 
   const handleModeChange = (next: PortfolioMode) => {
@@ -116,14 +122,15 @@ export default function ListPortofolio() {
   };
 
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
+    const { signal } = request;
     const load = async () => {
       setIsLoading(true);
       setError(null);
       setPreviews({});
       try {
-        const response = await portofolioService.getAllMyPortofolios(mode === "backtest");
-        if (cancelled) return;
+        const response = await portofolioService.getPortfolioSummaries(mode === "backtest", signal);
+        if (signal.aborted) return;
         if (response.status === "success" && Array.isArray(response.data)) {
           setPortfolios(response.data);
         } else {
@@ -131,44 +138,54 @@ export default function ListPortofolio() {
           setError("Daftar portofolio belum dapat ditampilkan. Coba muat ulang.");
         }
       } catch (err) {
-        if (cancelled) return;
+        if (signal.aborted) return;
         console.error("Gagal memuat daftar portofolio:", err);
         setPortfolios([]);
         setError("Gagal terhubung ke server. Periksa koneksi lalu coba lagi.");
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!signal.aborted) setIsLoading(false);
       }
     };
     void load();
-    return () => { cancelled = true; };
+    return () => request.abort();
   }, [mode, reloadToken]);
 
   useEffect(() => {
     if (isLoading || error || previewTargets.length === 0) return;
-    let cancelled = false;
+    const request = new AbortController();
+    const { signal } = request;
     const pending = previewTargets.filter((item) => !previews[item.latest.id]);
     let next = 0;
     const loadPreview = async () => {
-      while (!cancelled && next < pending.length) {
-        const portfolio = pending[next++].latest;
+      while (!signal.aborted && next < pending.length) {
+        const item = pending[next++];
+        const id = item.latest.id;
         try {
-          const response = await portofolioService.portfolioPerformance(portfolio.id, { backtest: mode === "backtest" });
-          if (!cancelled) setPreviews((current) => ({
-            ...current,
-            [portfolio.id]: response.status === "success" && response.data ? { status: "ready", data: response.data } : { status: "error" },
+          const target = initialPerformanceTarget(item.snapshots);
+          if (!target) throw new Error("Periode awal belum memiliki tanggal valuasi.");
+          const response = await portofolioService.portfolioPerformance(target.portfolioId, {
+            backtest: mode === "backtest",
+            endDate: target.endDate,
+          }, signal);
+          if (signal.aborted) return;
+          if (response.status !== "success" || !response.data) throw new Error(response.message);
+          const { final_nav, total_return_pct, end_date, series } =
+            selectPerformanceWindow(response.data, item.snapshots, item.root.id).data;
+          setPreviews((current) => ({
+            ...current, [id]: { status: "ready", data: { final_nav, total_return_pct, end_date, series } },
           }));
         } catch {
-          if (!cancelled) setPreviews((current) => ({ ...current, [portfolio.id]: { status: "error" } }));
+          if (!signal.aborted) setPreviews((current) => ({ ...current, [id]: { status: "error" } }));
         }
       }
     };
     void Promise.all([loadPreview(), loadPreview()]);
-    return () => { cancelled = true; };
+    return () => request.abort();
     // Preview state is intentionally read only when the visible page changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error, isLoading, mode, previewTargets]);
 
-  const openPortfolio = (item: PortfolioSeries) => {
+  const openPortfolio = (item: ListedSeries) => {
     const portfolio = item.root;
     setPortfolioMode(mode);
     if (mode === "backtest") setBacktestDateRef(portfolio.date_ref?.slice(0, 10) ?? null);
@@ -176,7 +193,8 @@ export default function ListPortofolio() {
       state: {
         mode,
         dateRef: portfolio.date_ref?.slice(0, 10) ?? null,
-        portfolio,
+        // Older servers return complete snapshots through the fallback.
+        portfolio: "fitness_score" in portfolio ? portfolio : undefined,
         selectedPortfolioId: portfolio.id,
         selectedRootPortfolioId: item.root.id,
         formData: { capital: String(portfolio.budget) },
@@ -185,7 +203,7 @@ export default function ListPortofolio() {
     });
   };
 
-  const deletePortfolio = async (item: PortfolioSeries) => {
+  const deletePortfolio = async (item: ListedSeries) => {
     if (deletingId) return;
     const portfolio = item.root;
     const name = portfolio.name_portofolio?.trim() || `Portofolio ${portfolio.risk_profile}`;
@@ -217,7 +235,7 @@ export default function ListPortofolio() {
     }
   };
 
-  const togglePortfolioActivity = async (item: PortfolioSeries) => {
+  const togglePortfolioActivity = async (item: ListedSeries) => {
     if (updatingActivityId || deletingId) return;
     setUpdatingActivityId(item.root.id);
     setError(null);
@@ -335,19 +353,17 @@ export default function ListPortofolio() {
       )}
 
       {!isLoading && !error && isPerformanceSortLoading && (
-        <p role="status" className="rounded-2xl border border-slate-200 bg-card p-6 text-center text-sm text-slate-500">Menghitung return periode awal untuk mengurutkan seluruh hasil ({completedPerformanceCount}/{filteredSeries.length})...</p>
+        <p role="status" className="rounded-2xl border border-slate-200 bg-card p-6 text-center text-sm text-slate-500">Daftar diurutkan menurut tanggal sementara return periode awal dihitung ({completedPerformanceCount}/{filteredSeries.length}).</p>
       )}
 
-      {!isLoading && !error && filteredSeries.length > 0 && !isPerformanceSortLoading && (
+      {!isLoading && !error && filteredSeries.length > 0 && (
         <>
           <div className="grid gap-4 md:grid-cols-2">
             {sortedSeries.slice(0, visibleCount).map((item) => {
               const portfolio = item.root;
               const active = isPortfolioSeriesActive(item, mode);
               const preview = previews[item.latest.id];
-              const performance = preview?.status === "ready"
-                ? selectPerformanceWindow(preview.data, item.snapshots, portfolio.id).data
-                : null;
+              const performance = preview?.status === "ready" ? preview.data : null;
               const holdings = [...(portfolio.allocations ?? [])].sort((a, b) => b.weight - a.weight);
               const tickerMatchIndex = highlightedTicker
                 ? item.snapshots.findIndex((snapshot) => snapshot.allocations?.some((allocation) => allocation.ticker.toUpperCase() === highlightedTicker))
@@ -393,7 +409,7 @@ export default function ListPortofolio() {
                     </div>
                     <div>
                       <p className="text-xs text-slate-500">Profil · saham</p>
-                      <p className="mt-0.5 truncate text-sm font-medium text-slate-700">{portfolio.risk_profile} · {holdings.length || portfolio.n_active || 0} saham</p>
+                      <p className="mt-0.5 truncate text-sm font-medium text-slate-700">{portfolio.risk_profile} · {holdings.length} saham</p>
                     </div>
                   </div>
 

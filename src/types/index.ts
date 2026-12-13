@@ -251,6 +251,15 @@ export interface PortfolioData {
   deferred_signals?: DeferredRebalanceSignal[];
 }
 
+export type PortfolioListSnapshot = Pick<PortfolioData,
+  | "id" | "parent_portofolio_id" | "execution_date" | "date_ref" | "created_at"
+  | "status_portofolio" | "is_list_active" | "name_portofolio" | "description"
+  | "risk_profile" | "budget"
+> & {
+  allocations: Pick<PortofolioItem, "ticker" | "lots" | "weight">[];
+  rebalance_diagnostics?: { deferred_fill?: boolean } | null;
+};
+
 export interface DeferredRebalanceSignal {
   ticker: string;
   action: "BUY" | "SELL";

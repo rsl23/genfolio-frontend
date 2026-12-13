@@ -1,29 +1,30 @@
-import type { PortfolioMode } from "@/types";
+import type { PortfolioListSnapshot, PortfolioMode } from "@/types";
 import type { PortfolioSeries } from "@/lib/portfolioSeries";
 
 export type PortfolioListSort = "date-desc" | "date-asc" | "return-desc" | "return-asc";
+type ListedSeries = PortfolioSeries<PortfolioListSnapshot>;
 
-export function isPortfolioSeriesActive(item: PortfolioSeries, mode: PortfolioMode): boolean {
+export function isPortfolioSeriesActive(item: ListedSeries, mode: PortfolioMode): boolean {
   return item.root.is_list_active ??
     item.latest.status_portofolio === (mode === "backtest" ? "active_backtest" : "active");
 }
 
-export function portfolioStartDate(item: PortfolioSeries, _mode: PortfolioMode): string {
+export function portfolioStartDate(item: ListedSeries, _mode: PortfolioMode): string {
   // Keep the existing caller signature; both modes now use position inception.
   void _mode;
   const root = item.root;
   return (root.execution_date || root.date_ref || root.created_at).slice(0, 10);
 }
 
-export function portfolioTickers(item: PortfolioSeries): string[] {
+export function portfolioTickers(item: ListedSeries): string[] {
   return [...new Set(item.snapshots.flatMap((snapshot) =>
     (snapshot.allocations ?? []).map((allocation) => allocation.ticker.toUpperCase()),
   ))].sort();
 }
 
 export function filterPortfolioSeries(
-  items: PortfolioSeries[], mode: PortfolioMode, query: string, selectedTicker: string,
-): PortfolioSeries[] {
+  items: ListedSeries[], mode: PortfolioMode, query: string, selectedTicker: string,
+): ListedSeries[] {
   const needle = query.trim().toLocaleLowerCase("id-ID");
   return items.filter((item) => {
     const tickers = portfolioTickers(item);
@@ -47,9 +48,9 @@ export function filterPortfolioSeries(
 }
 
 export function sortPortfolioSeries(
-  items: PortfolioSeries[], mode: PortfolioMode, sort: PortfolioListSort,
+  items: ListedSeries[], mode: PortfolioMode, sort: PortfolioListSort,
   returns: Record<string, number | null> = {},
-): PortfolioSeries[] {
+): ListedSeries[] {
   return [...items].sort((left, right) => {
     const activityOrder = Number(isPortfolioSeriesActive(right, mode)) - Number(isPortfolioSeriesActive(left, mode));
     if (activityOrder !== 0) return activityOrder;

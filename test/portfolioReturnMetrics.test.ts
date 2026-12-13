@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateReturnMetrics, performanceReturnMetrics } from "../src/lib/portfolioReturnMetrics.ts";
-import { selectPerformanceWindow } from "../src/lib/portfolioPerformanceWindow.ts";
+import { initialPerformanceTarget, selectPerformanceWindow } from "../src/lib/portfolioPerformanceWindow.ts";
 import type { PerformancePoint, PortfolioData, PortfolioPerformance } from "../src/types/index.ts";
 
 const metric = (changes = {}) => calculateReturnMetrics({
@@ -128,4 +128,23 @@ test("a historical cutoff uses the last evaluated snapshot for overall risk", ()
   const window = selectPerformanceWindow(early, snapshots, "rebalance", "overall");
   assert.equal(window.evaluationPortfolioId, "root");
   assert.equal(window.data.series.length, 1);
+});
+
+test("a list preview stops before the next decision and still includes the initial delayed fill", () => {
+  const history = [
+    { id: "root", execution_date: "2025-12-01" },
+    { id: "initial-fill", execution_date: "2025-12-11", parent_portofolio_id: "root",
+      rebalance_diagnostics: { deferred_fill: true } },
+    { id: "rebalance", date_ref: "2025-12-30", execution_date: "2026-01-02",
+      parent_portofolio_id: "initial-fill" },
+  ] as PortfolioData[];
+  assert.deepEqual(initialPerformanceTarget(history), {
+    portfolioId: "initial-fill", endDate: "2026-01-01",
+  });
+  assert.deepEqual(initialPerformanceTarget(history.slice(0, 2)), {
+    portfolioId: "initial-fill",
+  });
+  assert.deepEqual(initialPerformanceTarget(snapshots), {
+    portfolioId: "root", endDate: "2021-12-31",
+  });
 });

@@ -1,15 +1,17 @@
-import type { PortfolioData, PortfolioMode } from "@/types";
+import type { PortfolioData, PortfolioListSnapshot, PortfolioMode } from "@/types";
 
-export interface PortfolioSeries {
-  root: PortfolioData;
-  latest: PortfolioData;
-  snapshots: PortfolioData[];
+export interface PortfolioSeries<T extends PortfolioListSnapshot = PortfolioData> {
+  root: T;
+  latest: T;
+  snapshots: T[];
 }
 
 /** Satu kartu untuk setiap snapshot awal; rebalance menjadi anggota rangkaiannya. */
-export function groupPortfolioSeries(portfolios: PortfolioData[], mode: PortfolioMode): PortfolioSeries[] {
+export function groupPortfolioSeries<T extends PortfolioListSnapshot>(
+  portfolios: T[], mode: PortfolioMode,
+): PortfolioSeries<T>[] {
   const byId = new Map(portfolios.map((portfolio) => [portfolio.id, portfolio]));
-  const groups = new Map<string, PortfolioData[]>();
+  const groups = new Map<string, T[]>();
 
   for (const portfolio of portfolios) {
     const seen = new Set<string>();
@@ -28,7 +30,7 @@ export function groupPortfolioSeries(portfolios: PortfolioData[], mode: Portfoli
     groups.set(current.id, snapshots);
   }
 
-  const dateKey = (portfolio: PortfolioData) => mode === "backtest"
+  const dateKey = (portfolio: T) => mode === "backtest"
     ? (portfolio.execution_date || portfolio.date_ref || portfolio.created_at)
     : portfolio.created_at;
 

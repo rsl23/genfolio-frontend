@@ -1,4 +1,5 @@
-import type { PortfolioData, PortfolioPerformance } from "@/types";
+import type { PortfolioListSnapshot, PortfolioPerformance } from "@/types";
+import { addDaysIso } from "./portfolioMode.ts";
 import { calculateReturnMetrics } from "./portfolioReturnMetrics.ts";
 import { groupRebalanceSteps, snapshotDay } from "./rebalanceSteps.ts";
 
@@ -10,10 +11,20 @@ export interface PortfolioPerformanceWindow {
   evaluationPortfolioId: string;
 }
 
+/** Load the initial decision and its fills through the day before the next decision. */
+export function initialPerformanceTarget(snapshots: PortfolioListSnapshot[]) {
+  const [initial, next] = groupRebalanceSteps(snapshots);
+  if (!initial) return null;
+  if (!next) return { portfolioId: initial.snapshots.at(-1)!.id };
+  const endDate = addDaysIso(snapshotDay(next.initial), -1);
+  const last = initial.snapshots.findLast((snapshot) => snapshotDay(snapshot) <= endDate);
+  return last ? { portfolioId: last.id, endDate } : null;
+}
+
 /** One decision period includes its delayed executions; overall covers the full ledger. */
 export function selectPerformanceWindow(
   full: PortfolioPerformance,
-  snapshots: PortfolioData[],
+  snapshots: PortfolioListSnapshot[],
   selectedId: string,
   scope: "period" | "overall" = "period",
 ): PortfolioPerformanceWindow {

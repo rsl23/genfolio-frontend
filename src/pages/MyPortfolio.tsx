@@ -1,5 +1,5 @@
 import { portfolioManagementTarget } from "@/lib/portfolioManagement";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { useLocation, useNavigate, useParams, Link } from "react-router-dom";
 import {
@@ -309,6 +309,7 @@ export default function MyPortfolio() {
   const [allSnapshots, setAllSnapshots] = useState<PortfolioData[]>([]);
   const [snapshotHistoryError, setSnapshotHistoryError] = useState(false);
   const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
+  const loadedRoute = useRef<{ key: string; mode: PortfolioMode } | null>(null);
   const [marketData, setMarketData] = useState<MarketData | null>(null);
   const [performance, setPerformance] = useState<PortfolioPerformance | null>(
     null,
@@ -469,49 +470,52 @@ export default function MyPortfolio() {
   );
 
   useEffect(() => {
-    let cancelled = false;
-    void portofolioService
-      .getAllMyPortofolios(mode === "backtest")
-      .then((response) => {
-        if (cancelled) return;
-        if (response.status === "success" && Array.isArray(response.data)) {
-          setAllSnapshots(response.data);
-          setSnapshotHistoryError(false);
-        } else {
-          setSnapshotHistoryError(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setSnapshotHistoryError(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, location.key, historyRefreshToken]);
+    const request = new AbortController();
+    const { signal } = request;
+    const previousRoute = loadedRoute.current;
 
-  useEffect(() => {
-    let cancelled = false;
+    if (previousRoute?.key === location.key) {
+      // Refresh after a mutation without resetting the selected snapshot.
+      void portofolioService
+        .getAllMyPortofolios(previousRoute.mode === "backtest", signal, portfolioId)
+        .then((response) => {
+          if (signal.aborted) return;
+          if (response.status === "success" && Array.isArray(response.data)) {
+            setAllSnapshots(response.data);
+            setSnapshotHistoryError(false);
+          } else {
+            setSnapshotHistoryError(true);
+          }
+        })
+        .catch(() => {
+          if (!signal.aborted) setSnapshotHistoryError(true);
+        });
+      return () => request.abort();
+    }
 
+    loadedRoute.current = null;
     const loadPortfolio = async () => {
       setIsLoading(true);
       setFetchError(null);
+      setSnapshotHistoryError(false);
       setPortfolio(null);
       setMarketData(null);
       try {
+        const preferredMode = state?.mode ?? getPortfolioMode();
         const modes: PortfolioMode[] = [
-          mode,
-          mode === "live" ? "backtest" : "live",
+          preferredMode,
+          preferredMode === "live" ? "backtest" : "live",
         ];
         let selected: PortfolioData | null = null;
-        let selectedMode = mode;
+        let selectedMode = preferredMode;
         let snapshots: PortfolioData[] = [];
         let requestFailed = false;
 
         for (const candidate of modes) {
           const result = await settle(
-            portofolioService.getAllMyPortofolios(candidate === "backtest"),
+            portofolioService.getAllMyPortofolios(candidate === "backtest", signal, portfolioId),
           );
-          if (cancelled) return;
+          if (signal.aborted) return;
           if (
             result.status !== "fulfilled" ||
             result.value.status !== "success" ||
@@ -520,15 +524,16 @@ export default function MyPortfolio() {
             requestFailed = true;
             continue;
           }
-          const group = groupPortfolioSeries(result.value.data, candidate).find(
+          const match = result.value.data.find((snapshot) => snapshot.id === portfolioId);
+          if (!match) continue;
+          const matchedMode = isStatusForMode(match.status_portofolio, "backtest") ? "backtest" : "live";
+          const group = groupPortfolioSeries(result.value.data, matchedMode).find(
             (item) =>
               item.snapshots.some((snapshot) => snapshot.id === portfolioId),
           );
           if (!group) continue;
-          selected =
-            group.snapshots.find((snapshot) => snapshot.id === portfolioId) ??
-            group.root;
-          selectedMode = candidate;
+          selected = match;
+          selectedMode = matchedMode;
           snapshots = result.value.data;
           break;
         }
@@ -542,11 +547,11 @@ export default function MyPortfolio() {
           navigationPortfolio.id === portfolioId &&
           isStatusForMode(
             navigationPortfolio.status_portofolio,
-            state?.mode ?? mode,
+            preferredMode,
           )
         ) {
           selected = navigationPortfolio;
-          selectedMode = state?.mode ?? mode;
+          selectedMode = preferredMode;
           snapshots = [navigationPortfolio];
           setSnapshotHistoryError(true);
         }
@@ -560,6 +565,7 @@ export default function MyPortfolio() {
           return;
         }
 
+        loadedRoute.current = { key: location.key, mode: selectedMode };
         setMode(selectedMode);
         setPortfolioMode(selectedMode);
         setAllSnapshots(snapshots);
@@ -568,38 +574,42 @@ export default function MyPortfolio() {
           const selectedDate = selected.date_ref?.slice(0, 10) ?? null;
           setDateRef(selectedDate);
           setBacktestDateRef(selectedDate);
-          return;
         }
-
-        const marketRes = await settle(portofolioService.priceHistory());
-        if (cancelled) return;
-        setMarketData(
-          marketRes.status === "fulfilled" && marketRes.value.data
-            ? marketRes.value.data
-            : null,
-        );
       } catch (err) {
-        console.error("Gagal mengambil portofolio:", err);
-        if (!cancelled)
+        if (!signal.aborted) {
+          console.error("Gagal mengambil portofolio:", err);
           setFetchError(
             "Portofolio belum dapat dimuat. Periksa koneksi dan kembali ke daftar.",
           );
+        }
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!signal.aborted) setIsLoading(false);
       }
     };
 
     loadPortfolio();
+    return () => request.abort();
+  }, [location.key, portfolioId, state, historyRefreshToken]);
+
+  const canLoadLivePrices = mode === "live" && portfolio !== null && !isLoading;
+  useEffect(() => {
+    if (!canLoadLivePrices || loadedRoute.current?.key !== location.key) return;
+    let cancelled = false;
+    void settle(portofolioService.priceHistory()).then((result) => {
+      if (!cancelled && result.status === "fulfilled") {
+        setMarketData(result.value.data ?? null);
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [location.key, mode, portfolioId, state]);
+  }, [canLoadLivePrices, location.key]);
 
   // ===== Efek 2: muat performa (return portofolio vs IHSG) =====
   // Dipisah dari efek 1 agar mengganti tanggal akhir kurva (end_date) tidak
   // memicu pemuatan ulang portofolio & data pasar.
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
 
     const loadPerformance = async () => {
       const portfolioId = performancePortfolioId;
@@ -619,14 +629,16 @@ export default function MyPortfolio() {
       }
 
       const res = await settle(
-        portofolioService.portfolioPerformance(portfolioId, {
-          // Mode live: hitung sampai data terbaru. Mode backtest: sampai
-          // tanggal akhir yang dipilih user.
-          endDate: mode === "backtest" ? endDate : getTodayIsoDate(),
-          backtest: mode === "backtest",
-        }),
+        portofolioService.portfolioPerformance(
+          portfolioId,
+          {
+            endDate: mode === "backtest" ? endDate : getTodayIsoDate(),
+            backtest: mode === "backtest",
+          },
+          request.signal,
+        ),
       );
-      if (cancelled) return;
+      if (request.signal.aborted) return;
 
       if (
         res.status === "fulfilled" &&
@@ -652,9 +664,7 @@ export default function MyPortfolio() {
     };
 
     loadPerformance();
-    return () => {
-      cancelled = true;
-    };
+    return () => request.abort();
   }, [
     mode,
     performancePortfolioId,
