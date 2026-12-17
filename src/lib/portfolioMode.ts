@@ -11,11 +11,11 @@ export const BACKTEST_DATA_MAX = "2026-08-13";
 
 /**
  * Rentang tanggal yang BOLEH dipilih user pada input tanggal (date picker)
- * halaman Rekomendasi Baru. Sengaja lebih sempit dari cakupan data mentah
- * (BACKTEST_DATA_MIN) agar GA selalu mendapat histori yang panjang sebelum
- * tanggal simulasi. Batas atas = data historis terakhir yang tersedia.
+ * halaman Rekomendasi Baru. Batas bawah mengikuti sesi pertama dengan
+ * 100 saham per lot yang didukung backend. Data sebelum batas itu masih
+ * bisa dipakai sebagai histori sinyal. Batas atas mengikuti akhir arsip.
  */
-export const BACKTEST_PICKER_MIN = "2016-04-21";
+export const BACKTEST_PICKER_MIN = "2016-04-26";
 export const BACKTEST_PICKER_MAX = BACKTEST_DATA_MAX;
 
 // Kunci localStorage — dipakai agar mode yang dipilih tetap konsisten
@@ -58,11 +58,7 @@ export function addMonthsIso(isoDate: string, months: number): string {
   const [year, month, day] = isoDate.split("-").map(Number);
   const dt = new Date(year, (month ?? 1) - 1 + months, 1);
   // Hari terakhir bulan hasil (getMonth berikutnya - 1 hari)
-  const lastDay = new Date(
-    dt.getFullYear(),
-    dt.getMonth() + 1,
-    0,
-  ).getDate();
+  const lastDay = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
   dt.setDate(Math.min(day ?? 1, lastDay));
   const mm = String(dt.getMonth() + 1).padStart(2, "0");
   const dd = String(dt.getDate()).padStart(2, "0");
@@ -259,7 +255,9 @@ export function getRebalanceSettings(
       periodic: parsed.periodic !== false,
       unit,
       interval:
-        Number.isFinite(interval) && interval >= 1 && interval <= REBALANCE_MAX[unit]
+        Number.isFinite(interval) &&
+        interval >= 1 &&
+        interval <= REBALANCE_MAX[unit]
           ? Math.trunc(interval)
           : defaultRebalanceSettings().interval,
       customDates: Array.isArray(parsed.customDates)

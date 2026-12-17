@@ -217,6 +217,7 @@ export default function NewRecommendation() {
     ),
   );
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [unavailableRecommendation, setUnavailableRecommendation] = useState<string | null>(null);
   const isBacktest = mode === "backtest";
   // date_ref wajib dan harus berada dalam rentang tanggal yang boleh dipilih
   // user (BACKTEST_PICKER_MIN..BACKTEST_PICKER_MAX) supaya GA tidak gagal
@@ -230,6 +231,7 @@ export default function NewRecommendation() {
   const handleModeChange = (next: PortfolioMode) => {
     setMode(next);
     setSubmitError(null);
+    setUnavailableRecommendation(null);
     // Simpan preferensi agar halaman /portfolio (dan kunjungan berikutnya)
     // memakai mode yang sama.
     setPortfolioMode(next);
@@ -298,6 +300,7 @@ export default function NewRecommendation() {
     analysis.start(true);
     setIsPreviewing(true);
     setSubmitError(null);
+    setUnavailableRecommendation(null);
     try {
       const preview = await portofolioService.previewBearMarket({
           risk_profile: finalProfile ?? "Moderat",
@@ -319,6 +322,7 @@ export default function NewRecommendation() {
     const signal = analysis.start();
     setIsSubmitting(true);
     setSubmitError(null);
+    setUnavailableRecommendation(null);
 
     // Membentuk data lengkap (termasuk score) untuk dikirim ke Backend/GA
     const finalPayload = buildPayload();
@@ -361,6 +365,12 @@ export default function NewRecommendation() {
 
       const response =
         await portofolioService.stockPortofolioGenerate(apiPayload, analysis.onProgress, signal);
+
+      if (response.status === "no_recommendation") {
+        setBearPreview(null);
+        setUnavailableRecommendation(response.message);
+        return;
+      }
 
       console.log(response);
 
@@ -748,6 +758,13 @@ export default function NewRecommendation() {
               </div>
             )}
           </div>
+
+          {unavailableRecommendation && (
+            <div role="status" className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+              <p className="text-sm font-semibold">Belum ada rekomendasi</p>
+              <p className="mt-0.5 text-sm">{unavailableRecommendation}</p>
+            </div>
+          )}
 
           {/* Pesan kegagalan dari backend (mis. date_ref di luar cakupan data) */}
           {submitError && (

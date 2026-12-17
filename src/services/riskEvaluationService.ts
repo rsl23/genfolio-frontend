@@ -53,10 +53,10 @@ export interface BearEvaluation {
   warnings?: string[];
 }
 export async function loadRiskEvaluation(id: string, start: string, end: string, backtest: boolean, profile: string,
-  bearScope: BearEvaluationScope = "market_history", includeBear = false) {
+  bearScope: BearEvaluationScope = "market_history", includeBear = false, signal?: AbortSignal) {
   const response = await apiClient.get<{ data: { risk: RiskEvaluation; bear: BearEvaluation | null } }>(
     `/api/v1/portfolios/evaluation/${encodeURIComponent(id)}`,
-    { params: { start_date: start.slice(0, 10), end_date: end.slice(0, 10), backtest,
+    { signal, params: { start_date: start.slice(0, 10), end_date: end.slice(0, 10), backtest,
       comparison_profile: profile, include_bear: includeBear, bear_scope: bearScope } },
   );
   return response.data.data;

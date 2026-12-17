@@ -24,6 +24,8 @@ import { formatRupiahInput, parseRupiahInput } from "@/lib/rupiahInput";
 import { groupPortfolioSeries } from "@/lib/portfolioSeries";
 import {
   deferredExecutions,
+  deferredOrderState,
+  rebalanceHoldings,
   groupRebalanceSteps,
   snapshotDay,
 } from "@/lib/rebalanceSteps";
@@ -53,6 +55,7 @@ import {
   History,
   Repeat,
   ChevronDown,
+  Download,
 } from "lucide-react";
 import {
   PieChart,
@@ -80,6 +83,7 @@ import type {
   BearMarketAssessment,
 } from "@/types";
 import { portofolioService } from "@/services/portofolioService";
+import { loadRiskEvaluation } from "@/services/riskEvaluationService";
 import {
   BACKTEST_DATA_MAX,
   BACKTEST_DATA_MIN,
@@ -335,6 +339,8 @@ export default function MyPortfolio() {
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [performanceError, setPerformanceError] = useState<string | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfExportError, setPdfExportError] = useState<string | null>(null);
   // ===== Rebalance series (khusus backtest) =====
   // Rebalance berantai melanjutkan snapshot tersimpan tanpa GA awal lagi.
   const [rebalanceEndDate, setRebalanceEndDate] = useState(() =>
@@ -375,7 +381,9 @@ export default function MyPortfolio() {
   const rootSnapshot =
     selectedSeries?.root ??
     (portfolio && !portfolio.parent_portofolio_id ? portfolio : null);
-  const minEndDate = rootSnapshot ? snapshotDay(rootSnapshot) : BACKTEST_DATA_MIN;
+  const minEndDate = rootSnapshot
+    ? snapshotDay(rootSnapshot)
+    : BACKTEST_DATA_MIN;
   const isEndDateValid = endDate >= minEndDate && endDate <= BACKTEST_DATA_MAX;
   const performanceScope =
     mode === "backtest" &&
@@ -445,24 +453,32 @@ export default function MyPortfolio() {
     [effectivePerformance, portfolio, selectedSeries, performanceScope],
   );
   const displayPerformance = performanceWindow?.data ?? effectivePerformance;
-  const holdingsEndDate = effectivePerformance?.end_date.slice(0, 10) ?? endDate;
-  const holdingsPortfolio =
+  const holdingsEndDate =
+    effectivePerformance?.end_date.slice(0, 10) ?? endDate;
+  const selectedHoldingsPortfolio =
     mode === "backtest" && performanceScope === "overall" && isEndDateValid
-      ? selectedSeries?.snapshots.findLast(
+      ? (selectedSeries?.snapshots.findLast(
           (snapshot) => snapshotDay(snapshot) <= holdingsEndDate,
-        ) ?? portfolio
+        ) ?? portfolio)
       : portfolio;
   const holdingsStep = rebalanceSteps.find((step) =>
-    step.snapshots.some((snapshot) => snapshot.id === holdingsPortfolio?.id),
+    step.snapshots.some((snapshot) => snapshot.id === selectedHoldingsPortfolio?.id),
   );
+  const filledHoldings = holdingsStep
+    ? rebalanceHoldings(holdingsStep, mode === "backtest" ? holdingsEndDate : undefined)
+    : null;
+  const holdingsPortfolio = filledHoldings?.snapshot ?? selectedHoldingsPortfolio;
+  const holdingsAllocations = filledHoldings?.allocations ?? holdingsPortfolio?.allocations ?? [];
   const delayedExecutions = holdingsStep
     ? deferredExecutions(holdingsStep).filter(
-        (fill) => mode !== "backtest" || !fill.date || fill.date <= holdingsEndDate,
+        (fill) =>
+          mode !== "backtest" || !fill.date || fill.date <= holdingsEndDate,
       )
     : [];
-  const remainingSignals =
-    (performanceScope === "period" ? holdingsStep?.snapshots.at(-1) : holdingsPortfolio)
-      ?.deferred_signals ?? holdingsPortfolio?.deferred_signals ?? [];
+  const orderState = holdingsStep
+    ? deferredOrderState(holdingsStep, mode === "backtest" ? holdingsEndDate : undefined)
+    : null;
+  const remainingSignals = orderState?.signals ?? holdingsPortfolio?.deferred_signals ?? [];
   const returnMetrics = useMemo(
     () =>
       displayPerformance ? performanceReturnMetrics(displayPerformance) : null,
@@ -477,7 +493,11 @@ export default function MyPortfolio() {
     if (previousRoute?.key === location.key) {
       // Refresh after a mutation without resetting the selected snapshot.
       void portofolioService
-        .getAllMyPortofolios(previousRoute.mode === "backtest", signal, portfolioId)
+        .getAllMyPortofolios(
+          previousRoute.mode === "backtest",
+          signal,
+          portfolioId,
+        )
         .then((response) => {
           if (signal.aborted) return;
           if (response.status === "success" && Array.isArray(response.data)) {
@@ -513,7 +533,11 @@ export default function MyPortfolio() {
 
         for (const candidate of modes) {
           const result = await settle(
-            portofolioService.getAllMyPortofolios(candidate === "backtest", signal, portfolioId),
+            portofolioService.getAllMyPortofolios(
+              candidate === "backtest",
+              signal,
+              portfolioId,
+            ),
           );
           if (signal.aborted) return;
           if (
@@ -524,12 +548,21 @@ export default function MyPortfolio() {
             requestFailed = true;
             continue;
           }
-          const match = result.value.data.find((snapshot) => snapshot.id === portfolioId);
+          const match = result.value.data.find(
+            (snapshot) => snapshot.id === portfolioId,
+          );
           if (!match) continue;
-          const matchedMode = isStatusForMode(match.status_portofolio, "backtest") ? "backtest" : "live";
-          const group = groupPortfolioSeries(result.value.data, matchedMode).find(
-            (item) =>
-              item.snapshots.some((snapshot) => snapshot.id === portfolioId),
+          const matchedMode = isStatusForMode(
+            match.status_portofolio,
+            "backtest",
+          )
+            ? "backtest"
+            : "live";
+          const group = groupPortfolioSeries(
+            result.value.data,
+            matchedMode,
+          ).find((item) =>
+            item.snapshots.some((snapshot) => snapshot.id === portfolioId),
           );
           if (!group) continue;
           selected = match;
@@ -545,10 +578,7 @@ export default function MyPortfolio() {
           requestFailed &&
           navigationPortfolio &&
           navigationPortfolio.id === portfolioId &&
-          isStatusForMode(
-            navigationPortfolio.status_portofolio,
-            preferredMode,
-          )
+          isStatusForMode(navigationPortfolio.status_portofolio, preferredMode)
         ) {
           selected = navigationPortfolio;
           selectedMode = preferredMode;
@@ -1025,12 +1055,12 @@ export default function MyPortfolio() {
       : [];
   const holdings = holdingsPortfolio
     ? [
-        ...holdingsPortfolio.allocations,
+        ...holdingsAllocations,
         ...previousAllocations
           .filter(
             (old) =>
               old.lots > 0 &&
-              !holdingsPortfolio.allocations.some(
+              !holdingsAllocations.some(
                 (current) => current.ticker === old.ticker,
               ),
           )
@@ -1340,6 +1370,42 @@ export default function MyPortfolio() {
   const gainOnPaidCapitalPct = returnMetrics?.cash_return_pct ?? null;
   const latestPerformancePoint = displayPerformance?.series.at(-1) ?? null;
 
+  async function exportPdf() {
+    if (!portfolio || !holdingsPortfolio || exportingPdf) return;
+    setExportingPdf(true);
+    setPdfExportError(null);
+    const scope = performanceWindow?.isSegment ? "period" : "overall";
+    const initial = selectedSeries?.root ?? (!portfolio.parent_portofolio_id ? portfolio : undefined);
+    const evaluationId = performanceWindow?.evaluationPortfolioId
+      ?? displayPerformance?.evaluated_portfolio_id ?? performancePortfolioId;
+    const riskRequest = mode === "backtest" && displayPerformance?.series.length && evaluationId
+      ? loadRiskEvaluation(evaluationId, displayPerformance.start_date, displayPerformance.end_date,
+          true, riskProfile, "market_history", false, AbortSignal.timeout(12_000))
+          .then(({ risk }) => risk).catch(() => undefined)
+      : Promise.resolve(undefined);
+    try {
+      const [{ downloadPortfolioPdf }, risk] = await Promise.all([
+        import("@/lib/portfolioPdf"),
+        riskRequest,
+      ]);
+      downloadPortfolioPdf({
+        name: seriesName, mode, scope, portfolio, performance: displayPerformance,
+        initial: scope === "overall" || initial?.id === portfolio.id ? initial ?? undefined : undefined,
+        holdingsDate: holdingsPortfolio.price_date ?? snapshotDay(holdingsPortfolio),
+        holdings: holdings.map((item) => ({
+          ticker: item.name, lots: item.lot, price_per_lot: item.price,
+          harga_beli: item.hargaBeli, allocation: item.total, weight: item.value / 100,
+        })),
+        returns: returnMetrics, risk,
+        delayedExecutions, remainingSignals,
+      });
+    } catch {
+      setPdfExportError("PDF belum berhasil dibuat. Silakan coba lagi.");
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   if (!portfolio) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 rounded-2xl border border-slate-200 bg-card p-8 text-center">
@@ -1437,6 +1503,17 @@ export default function MyPortfolio() {
           )}
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 gap-2"
+            onClick={exportPdf}
+            disabled={exportingPdf || Boolean(performanceRequestKey && !displayPerformance && !performanceError)}
+            aria-busy={exportingPdf}
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            {exportingPdf ? "Menyiapkan PDF..." : "Unduh PDF"}
+          </Button>
           <Link to="/portfolios" className="w-full sm:w-auto">
             <Button variant="outline" className="h-10 gap-2">
               <History className="h-4 w-4" /> Daftar Portofolio
@@ -1450,6 +1527,7 @@ export default function MyPortfolio() {
           </Link>
         </div>
       </div>
+      {pdfExportError && <p role="alert" className="text-sm text-red-700">{pdfExportError}</p>}
 
       {/* Mode mengikuti portofolio yang dipilih dari daftar. */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-card px-4 py-3">
@@ -2179,48 +2257,6 @@ export default function MyPortfolio() {
               </CardContent>
             </Card>
           </div>
-
-          {mode === "backtest" &&
-            displayPerformance?.accounting_status &&
-            displayPerformance.accounting_status !== "verified" && (
-              <div
-                role="status"
-                className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
-              >
-                <p>
-                  {displayPerformance.price_accounting_status !== "verified"
-                    ? `Pembukuan harga historis belum terverifikasi untuk periode ${displayPerformance.start_date.slice(0, 10)} hingga ${displayPerformance.end_date.slice(0, 10)}.`
-                    : "Performa total masih berupa estimasi karena cakupan atau basis dividen belum lengkap."}
-                </p>
-                {!!displayPerformance.price_accounting_reasons?.length && (
-                  <details className="mt-2">
-                    <summary className="cursor-pointer">Lihat penyebab</summary>
-                    <ul className="mt-1 list-disc pl-5">
-                      {displayPerformance.price_accounting_reasons.map(
-                        (reason) => (
-                          <li key={reason}>{reason}</li>
-                        ),
-                      )}
-                    </ul>
-                  </details>
-                )}
-              </div>
-            )}
-          {/* {mode === "backtest" && !!displayPerformance?.rights_issue_events?.length && (
-            <details className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
-              <summary className="cursor-pointer font-medium">HMETD dibiarkan kedaluwarsa</summary>
-              <p className="mt-2">Hak bernilai nol dalam simulasi. Jumlah saham dan kas tetap sama.</p>
-              <ul className="mt-1 list-disc pl-5">
-                {displayPerformance.rights_issue_events.map((event) => (
-                  <li key={`${event.ticker}-${event.ex_date}`}>
-                    {event.ticker} · Ex-date {event.ex_date}
-                    {event.rights_entitled !== null && ` · ${event.rights_entitled.toLocaleString("id-ID")} hak`}
-                    {event.last_exercise_date && ` · Batas penebusan ${event.last_exercise_date}`}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )} */}
           <PortfolioReturnSummary metrics={returnMetrics} />
 
           {mode === "backtest" &&
@@ -2502,8 +2538,8 @@ export default function MyPortfolio() {
                   )}
                   <CardDescription>
                     Harga per lembar. Acuan memakai Close sesi
-                    {portfolio.price_date || portfolio.execution_date
-                      ? ` ${(portfolio.price_date || portfolio.execution_date)!.slice(0, 10)}`
+                    {holdingsPortfolio?.price_date || holdingsPortfolio?.execution_date
+                      ? ` ${(holdingsPortfolio.price_date || holdingsPortfolio.execution_date)!.slice(0, 10)}`
                       : ""}
                     ; average beli dihitung dari riwayat lot dan harga eksekusi.
                     Data lama memakai harga acuan yang tercatat saat pembelian.
@@ -2536,6 +2572,7 @@ export default function MyPortfolio() {
                           <TableHead className="text-right whitespace-nowrap">
                             Nilai
                           </TableHead>
+                          {delayedExecutions.length > 0 && <TableHead>Transaksi terlambat</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -2547,13 +2584,17 @@ export default function MyPortfolio() {
                             mode === "live"
                               ? portfolio.status_portofolio === "active"
                               : holdingsPortfolio?.id === portfolio.id &&
-                                portfolio.status_portofolio === "active_backtest" &&
+                                portfolio.status_portofolio ===
+                                  "active_backtest" &&
                                 !!item.itemId;
-                          const isEditing = canEdit && editingTicker === item.name;
+                          const isEditing =
+                            canEdit && editingTicker === item.name;
                           return (
                             <TableRow key={item.name}>
                               <TableCell className="font-bold text-slate-900 whitespace-nowrap">
                                 {item.name}
+                                {item.lot === 0 && delayedExecutions.some(fill => fill.ticker === item.name) &&
+                                  <span className="mt-1 block text-xs font-normal text-slate-500">Terjual habis</span>}
                               </TableCell>
                               {mode === "live" && (
                                 <TableCell className="text-slate-600 whitespace-nowrap">
@@ -2710,6 +2751,19 @@ export default function MyPortfolio() {
                               <TableCell className="text-right font-semibold text-slate-900 whitespace-nowrap">
                                 Rp {item.total.toLocaleString("id-ID")}
                               </TableCell>
+                              {delayedExecutions.length > 0 && (
+                                <TableCell className="min-w-52 text-xs text-slate-600">
+                                  {delayedExecutions.filter(fill => fill.ticker === item.name).map(fill => (
+                                    <p key={fill.key}>
+                                      {fill.lots.toLocaleString("id-ID")} lot {fill.action}
+                                      {fill.date ? ` pada ${fill.date}` : ""}
+                                      {fill.price !== null && Number.isFinite(fill.price) && fill.price > 0
+                                        ? ` · ${formattedRupiah(fill.price)} per lembar` : " · Harga belum tersedia"}
+                                    </p>
+                                  ))}
+                                  {!delayedExecutions.some(fill => fill.ticker === item.name) && "—"}
+                                </TableCell>
+                              )}
                             </TableRow>
                           );
                         })}
@@ -2722,11 +2776,10 @@ export default function MyPortfolio() {
                         Transaksi tertunda dari rebalance ini
                       </p>
                       <p className="mt-1 text-xs text-slate-600">
-                        {performanceScope === "period"
-                          ? "Kepemilikan pada tabel mencatat posisi saat rebalance. "
-                          : "Kepemilikan pada tabel mencatat posisi terakhir. "}
-                        Transaksi berikut terlaksana setelah saham kembali dapat
-                        diperdagangkan dan termasuk dalam rebalance yang sama.
+                        Kepemilikan pada tabel sudah mencakup transaksi terlambat
+                        yang terlaksana sampai tanggal tampilan. Saham yang terjual
+                        habis tetap ditampilkan dengan 0 lot dan nilai Rp0.
+                        Transaksi berikut termasuk dalam rebalance yang sama.
                       </p>
                       <ul className="mt-2 space-y-1">
                         {delayedExecutions.map((fill) => (
@@ -2753,12 +2806,13 @@ export default function MyPortfolio() {
               {/* Rincian Rebalance (hanya bila portofolio dibuat dengan rebalance) */}
               {!!remainingSignals.length && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                  <p className="font-semibold">Sinyal GA belum dieksekusi</p>
+                  <p className="font-semibold">Order rebalance belum terisi</p>
                   <p className="mt-1 text-xs text-amber-800">
-                    Saham ini tidak diperdagangkan pada hari rebalance. Lot saat
-                    ini tetap dimiliki; target GA bukan transaksi atau pesanan
-                    otomatis. Saat saham kembali diperdagangkan, target dan
-                    harga perlu dinilai ulang.
+                    {mode === "backtest"
+                      ? "Pada backtest, order dicoba pada sesi yang memiliki volume positif dan harga Close valid hingga H-1 jadwal rebalance berikutnya, atau tanggal akhir simulasi untuk langkah terakhir. Eksekusi mengikuti kas, biaya, dan batas komposisi. Sisa order lama berakhir saat rebalance berikutnya; GA menentukan target baru dari kepemilikan dan kas aktual."
+                      : "Sisa target ini belum menjadi transaksi. Pada mode live, transaksi perlu dilakukan saat saham dapat diperdagangkan."}
+                    {orderState && ` Jadwal rebalance: ${orderState.decisionDate}.`}
+                    {orderState?.expiresBefore && ` Batas pengisian sebelum ${orderState.expiresBefore}.`}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {remainingSignals.map((signal) => (
@@ -2771,6 +2825,7 @@ export default function MyPortfolio() {
                           ? "Sinyal beli"
                           : "Sinyal jual"}{" "}
                         · {signal.held_lots} → {signal.target_lots} lot
+                        <span className="mt-1 block text-amber-800">{signal.reason}</span>
                       </span>
                     ))}
                   </div>

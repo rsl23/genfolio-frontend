@@ -18,14 +18,20 @@ import type {
   PortfolioNewsContextData,
 } from "@/types";
 
-async function streamPortfolio<T>(path: string, body: unknown, onProgress: (progress: PortfolioProgress) => void, signal?: AbortSignal): Promise<ApiResponse<T>> {
+type PortfolioGenerationResponse = ApiResponse<PortfolioData> | {
+  status: "no_recommendation";
+  message: string;
+  data: null;
+};
+
+async function streamPortfolio<T>(path: string, body: unknown, onProgress: (progress: PortfolioProgress) => void, signal?: AbortSignal): Promise<T> {
   try {
     onProgress({ stage: "preparing", title: "Menjalankan analisis portofolio",
       detail: "Mengirim pilihan alokasi Anda dan menunggu pembaruan dari server." });
     const response = await apiClient.post<ReadableStream<Uint8Array>>(path, body,
       { adapter: "fetch", responseType: "stream", timeout: 0, signal,
         headers: { Accept: "text/event-stream, application/json" } });
-    return await readPortfolioResponse<ApiResponse<T>>(
+    return await readPortfolioResponse<T>(
       response.data, String(response.headers["content-type"] ?? ""), onProgress, signal);
   } catch (error) {
     // Authentication and validation can fail before SSE starts. Decode their
@@ -83,12 +89,12 @@ export const portofolioService = {
     body: GeneratePortofolioRequest,
     onProgress?: (progress: PortfolioProgress) => void,
     signal?: AbortSignal,
-  ): Promise<ApiResponse<PortfolioData>> => {
+  ): Promise<PortfolioGenerationResponse> => {
     if (onProgress) {
-      return streamPortfolio<PortfolioData>("/api/v1/portfolios/generate", body, onProgress, signal);
+      return streamPortfolio<PortfolioGenerationResponse>("/api/v1/portfolios/generate", body, onProgress, signal);
     }
     try {
-      const response = await apiClient.post<ApiResponse<PortfolioData>>(
+      const response = await apiClient.post<PortfolioGenerationResponse>(
         "/api/v1/portfolios/generate",
         body,
         // Unduhan data, GA, dan narasi dapat melebihi 150 detik juga pada
@@ -113,7 +119,7 @@ export const portofolioService = {
     signal?: AbortSignal,
   ): Promise<ApiResponse<RebalanceSeriesResult>> => {
     if (onProgress) {
-      return streamPortfolio<RebalanceSeriesResult>("/api/v1/portfolios/generate-rebalance-series", body, onProgress, signal);
+      return streamPortfolio<ApiResponse<RebalanceSeriesResult>>("/api/v1/portfolios/generate-rebalance-series", body, onProgress, signal);
     }
     const response = await apiClient.post<ApiResponse<RebalanceSeriesResult>>(
       "/api/v1/portfolios/generate-rebalance-series",

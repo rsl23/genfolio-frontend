@@ -207,6 +207,8 @@ export interface PortfolioData {
     profile_policy?: string;
     fitness_excludes_frozen_outside_universe?: boolean;
     deferred_fill?: boolean;
+    deferred_orders_expire_before?: string;
+    deferred_orders_status?: "pending" | "completed" | "expired";
     execution_delta_lots?: Record<string, number>;
     model?: string;
     narrative_source?: "openai" | "groq" | "verified_template" | "ga_template";
@@ -481,6 +483,13 @@ export interface PortfolioPerformance extends Partial<PortfolioReturnMetrics> {
   end_date: string;
   holdings: Record<string, number>; // { "BBCA": 2, "BBRI": 5 } — jumlah lot per emiten
   evaluated_portfolio_id?: string;
+  rebalance_events?: Array<{
+    portfolio_id: string;
+    execution_date: string;
+    delta_lots: Record<string, number>;
+    capital_contribution: number;
+    transaction_costs: number;
+  }>;
   missing_price_tickers: string[];
   initial_capital: number | null;
   total_contributions?: number;
