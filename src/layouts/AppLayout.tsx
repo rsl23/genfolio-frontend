@@ -23,14 +23,20 @@ export default function AppLayout() {
 
   useEffect(() => {
     let active = true;
-    authService.me().then((response) => {
-      if (active) setProfile(response.data);
-    }).catch(() => {
-      if (active) setProfileError(true);
-    }).finally(() => {
-      if (active) setProfileLoading(false);
-    });
-    return () => { active = false; };
+    authService
+      .me()
+      .then((response) => {
+        if (active) setProfile(response.data);
+      })
+      .catch(() => {
+        if (active) setProfileError(true);
+      })
+      .finally(() => {
+        if (active) setProfileLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [profileRequest]);
 
   const retryProfile = () => {
@@ -38,17 +44,28 @@ export default function AppLayout() {
     setProfileError(false);
     setProfileRequest((request) => request + 1);
   };
-  const profileName = profile?.name?.trim() || (profileLoading ? "Memuat profil..." : "Profil tidak tersedia");
-  const initials = profile?.name?.trim().split(/\s+/).slice(0, 2)
-    .map((part) => part.charAt(0)).join("").toUpperCase() || "?";
+  const profileName =
+    profile?.name?.trim() ||
+    (profileLoading ? "Memuat profil..." : "Profil tidak tersedia");
+  const initials =
+    profile?.name
+      ?.trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part.charAt(0))
+      .join("")
+      .toUpperCase() || "?";
   const profileContext: ProfileOutletContext = {
-    profile, profileLoading, profileError, retryProfile,
+    profile,
+    profileLoading,
+    profileError,
+    retryProfile,
   };
 
   const navItems = [
     { name: "Portofolio Saya", path: "/portfolios", icon: History },
     { name: "Rekomendasi Baru", path: "/generate", icon: Sparkles },
-    { name: "Pengaturan", path: "/settings", icon: Settings },
+    // { name: "Pengaturan", path: "/settings", icon: Settings },
   ];
 
   return (
