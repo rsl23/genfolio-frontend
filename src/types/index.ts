@@ -126,6 +126,8 @@ export interface GAFitnessMetrics {
   lookthrough_stock_risk: boolean;
   mdd_residual_weight: number | null;
   score_sharpe: number | null;
+  sharpe_fitness_value?: number | null;
+  sharpe_clip_scale?: number | null;
   mdd_risk_score: number | null;
   risk_component: number | null;
   market_stress_risk: number | null;
@@ -420,6 +422,10 @@ export interface PerformancePoint {
   realized_pnl_cumulative: number | null;
   /** P/L belum terealisasi pada saham yang masih dipegang. */
   unrealized_pnl: number | null;
+  unrealized_profit?: number | null;
+  unrealized_loss?: number | null;
+  dividend_income?: number | null;
+  dividend_receivable?: number | null;
   ihsg_return: number | null; // return kumulatif IHSG, desimal; null jika belum tersinkron
   portfolio_value_excluding_dividends?: number | null;
   stale_price_tickers?: string[];
@@ -472,6 +478,37 @@ export interface PortfolioReturnMetrics {
   annualization_status: "available" | "insufficient_history" | "unavailable";
 }
 
+export interface PortfolioTrade {
+  ticker: string;
+  action: "BUY" | "SELL";
+  lots: number;
+  execution_price: number | null;
+  average_cost: number | null;
+  gross_value: number | null;
+  cost_basis_value: number | null;
+  fee_rate: number | null;
+  fee: number | null;
+  cash_flow: number | null;
+  realized_pnl: number | null;
+  realized_pnl_after_sell_fee: number | null;
+}
+
+export interface PortfolioTradeEvent {
+  portfolio_id: string;
+  execution_date: string;
+  delta_lots: Record<string, number>;
+  capital_contribution: number;
+  transaction_costs: number;
+  recorded_transaction_costs?: number | null;
+  realized_profit?: number | null;
+  realized_loss?: number | null;
+  realized_pnl_delta?: number | null;
+  buy_fees?: number | null;
+  sell_fees?: number | null;
+  deferred_fill?: boolean;
+  trades?: PortfolioTrade[];
+}
+
 /** Fields tambahan opsional agar frontend tetap cocok dengan backend lama. */
 export interface PortfolioPerformance extends Partial<PortfolioReturnMetrics> {
   /** Hari harga pertama yang benar-benar dapat dihitung. */
@@ -483,13 +520,8 @@ export interface PortfolioPerformance extends Partial<PortfolioReturnMetrics> {
   end_date: string;
   holdings: Record<string, number>; // { "BBCA": 2, "BBRI": 5 } — jumlah lot per emiten
   evaluated_portfolio_id?: string;
-  rebalance_events?: Array<{
-    portfolio_id: string;
-    execution_date: string;
-    delta_lots: Record<string, number>;
-    capital_contribution: number;
-    transaction_costs: number;
-  }>;
+  rebalance_events?: PortfolioTradeEvent[];
+  initial_trade_event?: PortfolioTradeEvent | null;
   missing_price_tickers: string[];
   initial_capital: number | null;
   total_contributions?: number;
@@ -499,6 +531,14 @@ export interface PortfolioPerformance extends Partial<PortfolioReturnMetrics> {
   total_return_pct: number | null;
   realized_pnl: number | null;
   unrealized_pnl: number | null;
+  realized_profit?: number | null;
+  realized_loss?: number | null;
+  unrealized_profit?: number | null;
+  unrealized_loss?: number | null;
+  buy_fees?: number | null;
+  sell_fees?: number | null;
+  /** Biaya yang dicatat pada snapshot, termasuk pembelian awal. */
+  recorded_transaction_costs?: number | null;
   /** Dividen bruto yang diakui sebagai piutang dalam NAV; null bila data tidak tersedia. */
   dividend_income: number | null;
   /** Akumulasi biaya tersimpan; null bila pembukuan tidak terverifikasi. */

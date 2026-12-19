@@ -1,4 +1,4 @@
-import type { PortfolioListSnapshot, PortfolioPerformance } from "@/types";
+import type { PortfolioListSnapshot, PortfolioPerformance, PortfolioTradeEvent } from "@/types";
 import { addDaysIso } from "./portfolioMode.ts";
 import { calculateReturnMetrics } from "./portfolioReturnMetrics.ts";
 import { groupRebalanceSteps, snapshotDay } from "./rebalanceSteps.ts";
@@ -65,6 +65,20 @@ export function selectPerformanceWindow(
   const finalReturn = normalizedPoints.at(-1)?.portfolio_return ?? null;
   const startDate = first?.date.slice(0, 10) ?? start;
   const endDate = last?.date.slice(0, 10) ?? start;
+  const stepIds = new Set(steps[index].snapshots.map(snapshot => snapshot.id));
+  const inWindow = (event: PortfolioTradeEvent) => Boolean(last) && stepIds.has(event.portfolio_id)
+    && event.execution_date.slice(0, 10) >= startDate && event.execution_date.slice(0, 10) <= endDate;
+  const rebalanceEvents = full.rebalance_events?.filter(inWindow);
+  const initialTrade = full.initial_trade_event && inWindow(full.initial_trade_event)
+    ? full.initial_trade_event : null;
+  const tradeEvents = [...(initialTrade ? [initialTrade] : []), ...(rebalanceEvents ?? [])];
+  const sumEvents = (key: "realized_profit" | "realized_loss" | "realized_pnl_delta" |
+    "buy_fees" | "sell_fees" | "recorded_transaction_costs") => {
+    if (!last || full.initial_trade_event === undefined || rebalanceEvents === undefined) return null;
+    const values = tradeEvents.map(event => event[key]);
+    return values.every(value => value != null) ? values.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null;
+  };
+  const dividendValues = windowPoints.map(point => point.dividend_income);
   const metrics = calculateReturnMetrics({
     initialCapital: firstNav,
     finalNav: lastNav,
@@ -95,8 +109,20 @@ export function selectPerformanceWindow(
       final_nav: lastNav,
       net_investment_gain: firstNav !== null && lastNav !== null ? lastNav - firstNav - contributions : null,
       total_return_pct: finalReturn === null ? null : finalReturn * 100,
-      realized_pnl: null,
-      unrealized_pnl: null,
+      rebalance_events: rebalanceEvents,
+      initial_trade_event: full.initial_trade_event === undefined ? undefined : initialTrade,
+      realized_pnl: sumEvents("realized_pnl_delta"),
+      realized_profit: sumEvents("realized_profit"),
+      realized_loss: sumEvents("realized_loss"),
+      unrealized_pnl: last?.unrealized_pnl ?? null,
+      unrealized_profit: last?.unrealized_profit ?? null,
+      unrealized_loss: last?.unrealized_loss ?? null,
+      buy_fees: sumEvents("buy_fees"),
+      sell_fees: sumEvents("sell_fees"),
+      recorded_transaction_costs: sumEvents("recorded_transaction_costs"),
+      transaction_costs: sumEvents("recorded_transaction_costs"),
+      dividend_income: last && dividendValues.every(value => value != null)
+        ? dividendValues.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null,
       missing_price_tickers: [],
       series: normalizedPoints,
     },

@@ -3,7 +3,6 @@ import { authService } from "@/services/authService";
 import {
   Briefcase,
   Sparkles,
-  Settings,
   History,
   LogOut,
   Menu,

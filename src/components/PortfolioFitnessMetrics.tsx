@@ -51,7 +51,10 @@ export default function PortfolioFitnessMetrics({ portfolio: p }: { portfolio: P
     ["Saham aktif", p?.n_active != null ? `${p.n_active} saham` : "—", "Jumlah saham yang memiliki lot; bukan nilai penalti diversifikasi."],
   ];
   if (ga) metrics.push(
-    ["Sharpe untuk fitness", numeric(ga.score_sharpe), ga.lookthrough_stock_risk ? "Dihitung pada keranjang saham sebelum pengaruh cash." : "Sharpe yang dipakai dalam objektif GA."],
+    ["Sharpe untuk fitness", numeric(ga.sharpe_fitness_value ?? ga.score_sharpe),
+      ga.sharpe_clip_scale != null
+        ? `Sharpe penilaian dibagi ${numeric(ga.sharpe_clip_scale, 1)}, lalu dibatasi pada −1 hingga 1.${ga.lookthrough_stock_risk ? " Dihitung pada keranjang saham sebelum pengaruh cash." : ""}`
+        : ga.lookthrough_stock_risk ? "Dihitung pada keranjang saham sebelum pengaruh cash." : "Sharpe yang dipakai dalam objektif GA."],
   );
   if (ga && active("risk")) metrics.push(
     ["Risiko gabungan", percent(ga.risk_component), "Komponen risiko sebelum dikalikan bobot penalti risiko."],

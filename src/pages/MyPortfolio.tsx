@@ -30,11 +30,15 @@ import {
   snapshotDay,
 } from "@/lib/rebalanceSteps";
 import { selectPerformanceWindow } from "@/lib/portfolioPerformanceWindow";
+import {
+  buildPerformanceChartData,
+  type PerformanceChartPoint,
+} from "@/lib/portfolioPerformanceChart";
 import { performanceReturnMetrics } from "@/lib/portfolioReturnMetrics";
 import PortfolioReturnSummary from "@/components/PortfolioReturnSummary";
+import PortfolioTradeAccounting from "@/components/PortfolioTradeAccounting";
 import PortfolioFitnessMetrics from "@/components/PortfolioFitnessMetrics";
 import PortfolioExplanation from "@/components/PortfolioExplanation";
-import RiskEvaluationPanel from "@/components/RiskEvaluationPanel";
 import PortfolioNewsContext from "@/components/PortfolioNewsContext";
 import { Label } from "@/components/ui/label";
 import BearMarketDialog from "@/components/BearMarketDialog";
@@ -108,7 +112,18 @@ function portfolioActionError(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-const COLORS = ["#117a58", "#e0a83a", "#2b8a9a", "#c25b3a", "#8b5cf6"];
+const COLORS = [
+  "#117a58", // emerald
+  "#e0a83a", // amber
+  "#2b8a9a", // teal
+  "#c25b3a", // terracotta
+  "#8b5cf6", // violet
+  "#2563eb", // blue
+  "#d94683", // rose
+  "#7c8f31", // olive
+  "#754a26", // brown
+  "#64748b", // slate
+];
 
 /** Badge warna untuk aksi rebalance (BUY / SELL / HOLD) */
 function RebalanceActionBadge({
@@ -151,15 +166,6 @@ const mockHistoricalData: HistoricalData[] = [
   { year: "2023", portfolio: 28, ihsg: 14 },
 ];
 
-/** Jumlah titik maksimum yang digambar di chart performa (downsampling). */
-const MAX_CHART_POINTS = 150;
-
-interface ChartPoint {
-  date: string;
-  portfolio: number | null;
-  ihsg: number | null;
-}
-
 /**
  * Chart performa dibungkus `memo`: merender Recharts dengan ratusan titik
  * itu mahal, dan setiap ketikan pada form edit harga beli memicu re-render
@@ -169,9 +175,11 @@ interface ChartPoint {
 const PerformanceChart = memo(function PerformanceChart({
   data,
   portfolioLineColor,
+  includeDividends,
 }: {
-  data: ChartPoint[];
+  data: PerformanceChartPoint[];
   portfolioLineColor: string;
+  includeDividends: boolean;
 }) {
   return (
     <ResponsiveContainer width="100%" height="100%">
@@ -218,7 +226,11 @@ const PerformanceChart = memo(function PerformanceChart({
         <Line
           type="monotone"
           dataKey="portfolio"
-          name="TWR Portofolio (%)"
+          name={
+            includeDividends
+              ? "TWR dengan dividen (%)"
+              : "TWR tanpa dividen (%)"
+          }
           stroke={portfolioLineColor}
           strokeWidth={3}
           dot={data.length === 1}
@@ -318,6 +330,7 @@ export default function MyPortfolio() {
   const [performance, setPerformance] = useState<PortfolioPerformance | null>(
     null,
   );
+  const [includeDividends, setIncludeDividends] = useState(true);
   const [performanceSourceKey, setPerformanceSourceKey] = useState<
     string | null
   >(null);
@@ -462,13 +475,20 @@ export default function MyPortfolio() {
         ) ?? portfolio)
       : portfolio;
   const holdingsStep = rebalanceSteps.find((step) =>
-    step.snapshots.some((snapshot) => snapshot.id === selectedHoldingsPortfolio?.id),
+    step.snapshots.some(
+      (snapshot) => snapshot.id === selectedHoldingsPortfolio?.id,
+    ),
   );
   const filledHoldings = holdingsStep
-    ? rebalanceHoldings(holdingsStep, mode === "backtest" ? holdingsEndDate : undefined)
+    ? rebalanceHoldings(
+        holdingsStep,
+        mode === "backtest" ? holdingsEndDate : undefined,
+      )
     : null;
-  const holdingsPortfolio = filledHoldings?.snapshot ?? selectedHoldingsPortfolio;
-  const holdingsAllocations = filledHoldings?.allocations ?? holdingsPortfolio?.allocations ?? [];
+  const holdingsPortfolio =
+    filledHoldings?.snapshot ?? selectedHoldingsPortfolio;
+  const holdingsAllocations =
+    filledHoldings?.allocations ?? holdingsPortfolio?.allocations ?? [];
   const delayedExecutions = holdingsStep
     ? deferredExecutions(holdingsStep).filter(
         (fill) =>
@@ -476,9 +496,13 @@ export default function MyPortfolio() {
       )
     : [];
   const orderState = holdingsStep
-    ? deferredOrderState(holdingsStep, mode === "backtest" ? holdingsEndDate : undefined)
+    ? deferredOrderState(
+        holdingsStep,
+        mode === "backtest" ? holdingsEndDate : undefined,
+      )
     : null;
-  const remainingSignals = orderState?.signals ?? holdingsPortfolio?.deferred_signals ?? [];
+  const remainingSignals =
+    orderState?.signals ?? holdingsPortfolio?.deferred_signals ?? [];
   const returnMetrics = useMemo(
     () =>
       displayPerformance ? performanceReturnMetrics(displayPerformance) : null,
@@ -1317,32 +1341,18 @@ export default function MyPortfolio() {
     }
   };
 
-  // ===== Data chart performa: return portofolio vs IHSG (%) =====
-  // Downsampling: kurva backtest/live bisa ratusan titik harian. Recharts
-  // jauh lebih ringan dengan ~150 titik; bentuk kurva tetap terbaca dan
-  // titik pertama & terakhir SELALU dipertahankan (return terakhir akurat).
-  const performanceChartData = useMemo(() => {
-    const raw =
-      displayPerformance?.series.map((p) => ({
-        // Backend mode backtest mengirim "2024-06-28T00:00:00" — ambil
-        // bagian tanggalnya saja agar label sumbu X & tooltip bersih.
-        date: p.date.slice(0, 10),
-        portfolio:
-          p.portfolio_return == null
-            ? null
-            : Math.round(p.portfolio_return * 10000) / 100, // desimal -> %
-        ihsg:
-          p.ihsg_return == null
-            ? null
-            : Math.round(p.ihsg_return * 10000) / 100,
-      })) ?? [];
-    if (raw.length <= MAX_CHART_POINTS) return raw;
-    const step = Math.ceil(raw.length / MAX_CHART_POINTS);
-    const sampled = raw.filter((_, index) => index % step === 0);
-    const last = raw[raw.length - 1];
-    if (sampled[sampled.length - 1] !== last) sampled.push(last);
-    return sampled;
-  }, [displayPerformance]);
+  const rebaseChartAtOpening = Boolean(
+    performanceWindow?.isSegment && displayPerformance !== effectivePerformance,
+  );
+  const performanceChartData = useMemo(
+    () =>
+      buildPerformanceChartData(
+        displayPerformance,
+        includeDividends,
+        rebaseChartAtOpening,
+      ),
+    [displayPerformance, includeDividends, rebaseChartAtOpening],
+  );
 
   const hasPerformanceData =
     performanceChartData.filter((point) => point.portfolio !== null).length >=
@@ -1369,35 +1379,66 @@ export default function MyPortfolio() {
         : null;
   const gainOnPaidCapitalPct = returnMetrics?.cash_return_pct ?? null;
   const latestPerformancePoint = displayPerformance?.series.at(-1) ?? null;
+  const chartFinalNav = includeDividends
+    ? latestPerformancePoint?.portfolio_value
+    : latestPerformancePoint?.portfolio_value_excluding_dividends;
 
   async function exportPdf() {
     if (!portfolio || !holdingsPortfolio || exportingPdf) return;
     setExportingPdf(true);
     setPdfExportError(null);
     const scope = performanceWindow?.isSegment ? "period" : "overall";
-    const initial = selectedSeries?.root ?? (!portfolio.parent_portofolio_id ? portfolio : undefined);
-    const evaluationId = performanceWindow?.evaluationPortfolioId
-      ?? displayPerformance?.evaluated_portfolio_id ?? performancePortfolioId;
-    const riskRequest = mode === "backtest" && displayPerformance?.series.length && evaluationId
-      ? loadRiskEvaluation(evaluationId, displayPerformance.start_date, displayPerformance.end_date,
-          true, riskProfile, "market_history", false, AbortSignal.timeout(12_000))
-          .then(({ risk }) => risk).catch(() => undefined)
-      : Promise.resolve(undefined);
+    const initial =
+      selectedSeries?.root ??
+      (!portfolio.parent_portofolio_id ? portfolio : undefined);
+    const evaluationId =
+      performanceWindow?.evaluationPortfolioId ??
+      displayPerformance?.evaluated_portfolio_id ??
+      performancePortfolioId;
+    const riskRequest =
+      mode === "backtest" && displayPerformance?.series.length && evaluationId
+        ? loadRiskEvaluation(
+            evaluationId,
+            displayPerformance.start_date,
+            displayPerformance.end_date,
+            true,
+            riskProfile,
+            "market_history",
+            false,
+            AbortSignal.timeout(12_000),
+          )
+            .then(({ risk }) => risk)
+            .catch(() => undefined)
+        : Promise.resolve(undefined);
     try {
       const [{ downloadPortfolioPdf }, risk] = await Promise.all([
         import("@/lib/portfolioPdf"),
         riskRequest,
       ]);
       downloadPortfolioPdf({
-        name: seriesName, mode, scope, portfolio, performance: displayPerformance,
-        initial: scope === "overall" || initial?.id === portfolio.id ? initial ?? undefined : undefined,
-        holdingsDate: holdingsPortfolio.price_date ?? snapshotDay(holdingsPortfolio),
+        name: seriesName,
+        mode,
+        scope,
+        portfolio,
+        performance: displayPerformance,
+        initial:
+          scope === "overall" || initial?.id === portfolio.id
+            ? (initial ?? undefined)
+            : undefined,
+        holdingsDate:
+          holdingsPortfolio.price_date ?? snapshotDay(holdingsPortfolio),
         holdings: holdings.map((item) => ({
-          ticker: item.name, lots: item.lot, price_per_lot: item.price,
-          harga_beli: item.hargaBeli, allocation: item.total, weight: item.value / 100,
+          ticker: item.name,
+          lots: item.lot,
+          price_per_lot: item.price,
+          harga_beli: item.hargaBeli,
+          allocation: item.total,
+          weight: item.value / 100,
         })),
-        returns: returnMetrics, risk,
-        delayedExecutions, remainingSignals,
+        returns: returnMetrics,
+        risk,
+        delayedExecutions,
+        remainingSignals,
       });
     } catch {
       setPdfExportError("PDF belum berhasil dibuat. Silakan coba lagi.");
@@ -1508,7 +1549,14 @@ export default function MyPortfolio() {
             variant="outline"
             className="h-10 gap-2"
             onClick={exportPdf}
-            disabled={exportingPdf || Boolean(performanceRequestKey && !displayPerformance && !performanceError)}
+            disabled={
+              exportingPdf ||
+              Boolean(
+                performanceRequestKey &&
+                !displayPerformance &&
+                !performanceError,
+              )
+            }
             aria-busy={exportingPdf}
           >
             <Download className="h-4 w-4" aria-hidden="true" />
@@ -1527,7 +1575,11 @@ export default function MyPortfolio() {
           </Link>
         </div>
       </div>
-      {pdfExportError && <p role="alert" className="text-sm text-red-700">{pdfExportError}</p>}
+      {pdfExportError && (
+        <p role="alert" className="text-sm text-red-700">
+          {pdfExportError}
+        </p>
+      )}
 
       {/* Mode mengikuti portofolio yang dipilih dari daftar. */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-card px-4 py-3">
@@ -2258,8 +2310,15 @@ export default function MyPortfolio() {
             </Card>
           </div>
           <PortfolioReturnSummary metrics={returnMetrics} />
+          {displayPerformance && (
+            <PortfolioTradeAccounting
+              key={`${performanceRequestKey}:${performanceScope}:${portfolio.id}`}
+              performance={displayPerformance}
+              period={performanceWindow?.isSegment ?? false}
+            />
+          )}
 
-          {mode === "backtest" &&
+          {/* {mode === "backtest" &&
             displayPerformance &&
             performancePortfolioId && (
               <RiskEvaluationPanel
@@ -2279,7 +2338,7 @@ export default function MyPortfolio() {
                 overallEndDate={effectivePerformance?.end_date}
                 backtest={true}
               />
-            )}
+            )} */}
 
           <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3 [&>div]:min-w-0">
             {/* Pie Chart & Allocation */}
@@ -2342,27 +2401,75 @@ export default function MyPortfolio() {
                     {displayPerformance?.start_date?.slice(0, 10) ?? "—"}–
                     {displayPerformance?.end_date?.slice(0, 10) ?? "—"}
                   </CardDescription>
+                  <div
+                    role="group"
+                    aria-label="Perhitungan dividen pada grafik"
+                    className="mt-2 inline-flex w-fit max-w-full flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={includeDividends}
+                      onClick={() => setIncludeDividends(true)}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${includeDividends ? "bg-primary text-primary-foreground shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Dengan dividen
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!includeDividends}
+                      onClick={() => setIncludeDividends(false)}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${!includeDividends ? "bg-primary text-primary-foreground shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Tanpa dividen
+                    </button>
+                  </div>
                 </CardHeader>
                 <CardContent>
-                  {displayPerformance?.final_nav != null && (
-                    <p className="mb-4 text-xs text-slate-500">
-                      Saham{" "}
-                      {latestPerformancePoint?.holdings_market_value != null
-                        ? formattedRupiah(
-                            latestPerformancePoint.holdings_market_value,
-                          )
-                        : "—"}
-                      {" · "}Kas{" "}
-                      {latestPerformancePoint?.cash_balance != null
-                        ? formattedRupiah(latestPerformancePoint.cash_balance)
-                        : "—"}
-                    </p>
+                  {displayPerformance && (
+                    <div className="mb-2 space-y-1 text-xs text-slate-500">
+                      <p className="flex flex-wrap gap-x-3 gap-y-1">
+                        <span>
+                          Nilai akhir{" "}
+                          {includeDividends
+                            ? "dengan dividen"
+                            : "tanpa dividen"}{" "}
+                          <strong className="font-semibold text-slate-800 tabular-nums">
+                            {chartFinalNav != null
+                              ? formattedRupiah(chartFinalNav)
+                              : "—"}
+                          </strong>
+                        </span>
+                        <span>
+                          TWR{" "}
+                          <strong className="font-semibold text-slate-800 tabular-nums">
+                            {lastPoint?.portfolio != null
+                              ? `${lastPoint.portfolio.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+                              : "—"}
+                          </strong>
+                        </span>
+                      </p>
+                      <p>
+                        Saham{" "}
+                        {latestPerformancePoint?.holdings_market_value != null
+                          ? formattedRupiah(
+                              latestPerformancePoint.holdings_market_value,
+                            )
+                          : "—"}
+                        {" · "}Kas{" "}
+                        {latestPerformancePoint?.cash_balance != null
+                          ? formattedRupiah(latestPerformancePoint.cash_balance)
+                          : "—"}
+                        {includeDividends &&
+                          ` · Piutang dividen ${latestPerformancePoint?.dividend_receivable != null ? formattedRupiah(latestPerformancePoint.dividend_receivable) : "—"}`}
+                      </p>
+                    </div>
                   )}
                   {hasPerformanceData ? (
                     <div className="h-[280px] w-full">
                       <PerformanceChart
                         data={performanceChartData}
                         portfolioLineColor={portfolioLineColor}
+                        includeDividends={includeDividends}
                       />
                     </div>
                   ) : (
@@ -2375,13 +2482,21 @@ export default function MyPortfolio() {
                         <p className="text-xs text-amber-700">
                           {performanceError
                             ? `Endpoint performance gagal: ${performanceError}`
-                            : "Data harga belum cukup untuk menampilkan grafik."}
+                            : includeDividends
+                              ? "Data harga atau dividen belum cukup untuk menampilkan grafik."
+                              : "Data NAV tanpa dividen belum cukup untuk menampilkan grafik."}
                         </p>
                       </div>
                     </div>
                   )}
                   {displayPerformance && (
                     <div className="mt-4 space-y-2 text-xs">
+                      <p className="text-slate-600">
+                        {includeDividends
+                          ? "TWR memasukkan piutang dividen bruto yang tercatat."
+                          : "TWR dihitung dari nilai saham dan kas tanpa piutang dividen."}{" "}
+                        IHSG memakai return harga.
+                      </p>
                       {performanceWindow?.isSegment &&
                         performanceWindow.nextExecutionDate && (
                           <p className="text-slate-600">
@@ -2538,7 +2653,8 @@ export default function MyPortfolio() {
                   )}
                   <CardDescription>
                     Harga per lembar. Acuan memakai Close sesi
-                    {holdingsPortfolio?.price_date || holdingsPortfolio?.execution_date
+                    {holdingsPortfolio?.price_date ||
+                    holdingsPortfolio?.execution_date
                       ? ` ${(holdingsPortfolio.price_date || holdingsPortfolio.execution_date)!.slice(0, 10)}`
                       : ""}
                     ; average beli dihitung dari riwayat lot dan harga eksekusi.
@@ -2572,7 +2688,9 @@ export default function MyPortfolio() {
                           <TableHead className="text-right whitespace-nowrap">
                             Nilai
                           </TableHead>
-                          {delayedExecutions.length > 0 && <TableHead>Transaksi terlambat</TableHead>}
+                          {delayedExecutions.length > 0 && (
+                            <TableHead>Transaksi terlambat</TableHead>
+                          )}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -2593,8 +2711,14 @@ export default function MyPortfolio() {
                             <TableRow key={item.name}>
                               <TableCell className="font-bold text-slate-900 whitespace-nowrap">
                                 {item.name}
-                                {item.lot === 0 && delayedExecutions.some(fill => fill.ticker === item.name) &&
-                                  <span className="mt-1 block text-xs font-normal text-slate-500">Terjual habis</span>}
+                                {item.lot === 0 &&
+                                  delayedExecutions.some(
+                                    (fill) => fill.ticker === item.name,
+                                  ) && (
+                                    <span className="mt-1 block text-xs font-normal text-slate-500">
+                                      Terjual habis
+                                    </span>
+                                  )}
                               </TableCell>
                               {mode === "live" && (
                                 <TableCell className="text-slate-600 whitespace-nowrap">
@@ -2753,15 +2877,23 @@ export default function MyPortfolio() {
                               </TableCell>
                               {delayedExecutions.length > 0 && (
                                 <TableCell className="min-w-52 text-xs text-slate-600">
-                                  {delayedExecutions.filter(fill => fill.ticker === item.name).map(fill => (
-                                    <p key={fill.key}>
-                                      {fill.lots.toLocaleString("id-ID")} lot {fill.action}
-                                      {fill.date ? ` pada ${fill.date}` : ""}
-                                      {fill.price !== null && Number.isFinite(fill.price) && fill.price > 0
-                                        ? ` · ${formattedRupiah(fill.price)} per lembar` : " · Harga belum tersedia"}
-                                    </p>
-                                  ))}
-                                  {!delayedExecutions.some(fill => fill.ticker === item.name) && "—"}
+                                  {delayedExecutions
+                                    .filter((fill) => fill.ticker === item.name)
+                                    .map((fill) => (
+                                      <p key={fill.key}>
+                                        {fill.lots.toLocaleString("id-ID")} lot{" "}
+                                        {fill.action}
+                                        {fill.date ? ` pada ${fill.date}` : ""}
+                                        {fill.price !== null &&
+                                        Number.isFinite(fill.price) &&
+                                        fill.price > 0
+                                          ? ` · ${formattedRupiah(fill.price)} per lembar`
+                                          : " · Harga belum tersedia"}
+                                      </p>
+                                    ))}
+                                  {!delayedExecutions.some(
+                                    (fill) => fill.ticker === item.name,
+                                  ) && "—"}
                                 </TableCell>
                               )}
                             </TableRow>
@@ -2776,10 +2908,11 @@ export default function MyPortfolio() {
                         Transaksi tertunda dari rebalance ini
                       </p>
                       <p className="mt-1 text-xs text-slate-600">
-                        Kepemilikan pada tabel sudah mencakup transaksi terlambat
-                        yang terlaksana sampai tanggal tampilan. Saham yang terjual
-                        habis tetap ditampilkan dengan 0 lot dan nilai Rp0.
-                        Transaksi berikut termasuk dalam rebalance yang sama.
+                        Kepemilikan pada tabel sudah mencakup transaksi
+                        terlambat yang terlaksana sampai tanggal tampilan. Saham
+                        yang terjual habis tetap ditampilkan dengan 0 lot dan
+                        nilai Rp0. Transaksi berikut termasuk dalam rebalance
+                        yang sama.
                       </p>
                       <ul className="mt-2 space-y-1">
                         {delayedExecutions.map((fill) => (
@@ -2811,8 +2944,10 @@ export default function MyPortfolio() {
                     {mode === "backtest"
                       ? "Pada backtest, order dicoba pada sesi yang memiliki volume positif dan harga Close valid hingga H-1 jadwal rebalance berikutnya, atau tanggal akhir simulasi untuk langkah terakhir. Eksekusi mengikuti kas, biaya, dan batas komposisi. Sisa order lama berakhir saat rebalance berikutnya; GA menentukan target baru dari kepemilikan dan kas aktual."
                       : "Sisa target ini belum menjadi transaksi. Pada mode live, transaksi perlu dilakukan saat saham dapat diperdagangkan."}
-                    {orderState && ` Jadwal rebalance: ${orderState.decisionDate}.`}
-                    {orderState?.expiresBefore && ` Batas pengisian sebelum ${orderState.expiresBefore}.`}
+                    {orderState &&
+                      ` Jadwal rebalance: ${orderState.decisionDate}.`}
+                    {orderState?.expiresBefore &&
+                      ` Batas pengisian sebelum ${orderState.expiresBefore}.`}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {remainingSignals.map((signal) => (
@@ -2825,7 +2960,9 @@ export default function MyPortfolio() {
                           ? "Sinyal beli"
                           : "Sinyal jual"}{" "}
                         · {signal.held_lots} → {signal.target_lots} lot
-                        <span className="mt-1 block text-amber-800">{signal.reason}</span>
+                        <span className="mt-1 block text-amber-800">
+                          {signal.reason}
+                        </span>
                       </span>
                     ))}
                   </div>
